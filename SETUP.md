@@ -1,0 +1,110 @@
+# Setting up Chef cocks
+
+About 30 minutes, once. You need three free accounts: **Supabase** (database and login), **Google Cloud** (the "Sign in with Google" button) and **Vercel** (hosting). Nothing here asks you to share a password or key with anyone else.
+
+You will copy a few values between the three sites. Keep a note open to paste them into:
+
+| Value | Where you find it | Example |
+| --- | --- | --- |
+| Supabase project URL | Supabase, step 1 | `https://abcdefgh.supabase.co` |
+| Supabase publishable key | Supabase, step 1 | `sb_publishable_...` (safe to put in a website) |
+| Supabase callback URL | Supabase, step 3 | `https://abcdefgh.supabase.co/auth/v1/callback` |
+| Google Client ID and Client secret | Google Cloud, step 4 | `1234-abc.apps.googleusercontent.com` |
+| Your site address | Vercel, step 5 | `https://chef-cocks.vercel.app` |
+
+---
+
+## 1. Create the Supabase project
+
+1. Go to [supabase.com/dashboard](https://supabase.com/dashboard), sign in (you can use GitHub) and click **New project**.
+2. Name it `chef-cocks`, choose a database password (save it in your password manager; the app doesn't need it) and pick the region closest to you (for example *West EU*). Click **Create new project** and wait a minute.
+3. Open **Project Settings** (gear icon) → **API Keys**. Copy the **Publishable key** (`sb_publishable_...`).
+   *Older projects show an "anon public" key instead: that works too.*
+4. Open **Project Settings** → **Data API** (or the **Connect** button at the top) and copy the **Project URL** (`https://xxxx.supabase.co`).
+
+> Never use the **secret** / **service_role** key in the website. The app only needs the publishable one.
+
+## 2. Create the tables and security rules
+
+1. In Supabase open **SQL Editor** → **New query**.
+2. Open [`supabase/setup.sql`](supabase/setup.sql) in this repository, copy the whole file, paste it into the editor and click **Run**. It should say *Success. No rows returned*.
+3. Check **Table Editor**: you should see `profiles`, `households`, `assignments`, `requests`, `events` and `rsvps`.
+
+Run the script once, on the empty project. (Running it a second time gives "already exists" errors and changes nothing.)
+
+## 3. Turn on Google login in Supabase (part 1)
+
+1. Open **Authentication** → **Sign In / Providers** and click **Google**.
+2. Copy the **Callback URL (for OAuth)** shown there, `https://xxxx.supabase.co/auth/v1/callback`. Leave this tab open; you come back in step 4.6.
+
+## 4. Create the Google sign-in client
+
+1. Go to [console.cloud.google.com](https://console.cloud.google.com) and sign in with your Google account. Create a project (top bar → project picker → **New project**, name it `chef-cocks`).
+2. Open **Google Auth Platform** (search for it in the top bar) and click **Get started**:
+   - App name: `Chef cocks`; user support email: your address.
+   - Audience: **External**.
+   - Contact email: your address. Accept the policy and click **Create**.
+3. Go to **Audience** and click **Publish app** (status becomes *In production*). Otherwise only people you list as test users can sign in. The app only asks for name and email, so Google doesn't need to review it.
+4. Go to **Clients** → **Create client**:
+   - Application type: **Web application**, name `Chef cocks`.
+   - **Authorized JavaScript origins**: leave empty for now (you add your Vercel address in step 6).
+   - **Authorized redirect URIs**: paste the Supabase **Callback URL** from step 3.
+   - Click **Create**.
+5. Copy the **Client ID** and **Client secret** from the pop-up.
+6. Back in Supabase (**Authentication** → **Sign In / Providers** → **Google**): switch **Enable Sign in with Google** on, paste the Client ID and Client secret, and click **Save**.
+
+## 5. Put the site on Vercel
+
+1. Go to [vercel.com/new](https://vercel.com/new) and import the GitHub repository **floriangeron/chef-cocks**.
+2. Vercel recognises it as a **Vite** project; keep the build settings as they are.
+3. Open **Environment Variables** and add both:
+   - `VITE_SUPABASE_URL` = your Supabase project URL
+   - `VITE_SUPABASE_PUBLISHABLE_KEY` = your publishable key
+4. Click **Deploy**. When it's done, note your address, for example `https://chef-cocks.vercel.app`.
+
+If you add or change an environment variable later, redeploy (**Deployments** → **⋯** → **Redeploy**): the values are built into the site.
+
+## 6. Tell Supabase and Google your site address
+
+1. Supabase → **Authentication** → **URL Configuration**:
+   - **Site URL**: your Vercel address, for example `https://chef-cocks.vercel.app`.
+   - **Redirect URLs** → **Add URL**: the same address followed by `/**`, for example `https://chef-cocks.vercel.app/**`. (If you also want to run the site on your own computer, add `http://localhost:5173/**` too.)
+   - Save.
+2. Google Cloud → **Google Auth Platform** → **Clients** → `Chef cocks` → **Authorized JavaScript origins** → add your Vercel address (no slash at the end). Save.
+
+## 7. Sign in first, as the admin
+
+**Be the first person to open the site and sign in.** The first account that signs in becomes the admin and is let in automatically. Everyone after that lands on an "Almost in" page until you let them in.
+
+1. Open your site and click **Continue with Google**. You should see the calendar with the yellow **Admin** badge.
+2. Go to **Households** and add the households (or let your friends do it once they're in).
+3. Send your friends the link. When someone signs in, they appear under **Households** → **People** → *Waiting to be let in*. Click **Let in**; their page opens by itself within a few seconds.
+4. Each person picks their household under **I belong to**.
+
+That's it. The rest works as before: assign months with **Fill empty months** / **Edit months**, approve requests on **Requests**, and hosts announce their dinner from the calendar.
+
+---
+
+## Good to know
+
+- **Someone else became admin by accident** (they signed in before you): in Supabase → **SQL Editor**, run
+
+  ```sql
+  update public.profiles set is_admin = (email = 'YOUR-GMAIL-ADDRESS'), approved = approved or email = 'YOUR-GMAIL-ADDRESS';
+  ```
+
+  You can add a second admin the same way with `update public.profiles set is_admin = true, approved = true where email = '...';`.
+- **Remove someone completely**: Households → People → **Remove access**. To delete their account too: Supabase → **Authentication** → **Users** → ⋯ → **Delete user**.
+- **Free plan pause**: Supabase pauses free projects after about a week without any visits. If the site says it can't reach the database, open the Supabase dashboard and click **Restore project**.
+- **Backups**: the data lives in Supabase; **Table Editor** lets you look at and export every table.
+- **"Sign in with Google" shows `xxxx.supabase.co`** on Google's screen instead of "Chef cocks". That's normal. It can be changed later with Google brand verification or a Supabase custom domain, which aren't needed for this.
+
+## Run it on your own computer (optional)
+
+```bash
+npm install
+cp .env.example .env.local   # then fill in the two values
+npm run dev                  # opens http://localhost:5173
+```
+
+Add `http://localhost:5173/**` to Supabase's Redirect URLs and `http://localhost:5173` to Google's Authorized JavaScript origins so Google login works locally.

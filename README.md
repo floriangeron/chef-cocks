@@ -2,29 +2,46 @@
 
 Web application for managing our chef cock dinner parties.
 
-Each household in the group hosts one dinner a year. The app shows a twelve-month calendar of who hosts when, lets households ask the admin to swap or move their month, and lets everyone RSVP to announced dinners (limited seats, first come first served, then a waiting list).
+Each household in the group hosts one dinner a year. The app shows a twelve-month calendar of who hosts when, lets households ask the admin to swap or move their month, and lets everyone RSVP to announced dinners (limited seats, first come first served, then a waiting list). People sign in with their Google account.
 
-## Status: artifact version
+**To set it up, follow [SETUP.md](SETUP.md).**
 
-`index.html` is the current app exactly as it runs as a claude.ai artifact ("Chef cocks"). It is a single self-contained page, but it **does not run on its own**: it relies on the claude.ai artifact runtime for
+## How it is built
 
-- `claude.use('db')`: the shared database (Firestore-like `doc` / `collection` / `onSnapshot` API), and
-- `claude.use('user')`: the signed-in user's id, name and permissions (admin = artifact owner/editor).
+- A static site built with [Vite](https://vite.dev) (`index.html`, `src/main.js`, `src/style.css`), hosted on Vercel.
+- [Supabase](https://supabase.com) for the database, Google login and live updates. The whole database (tables, security rules, admin functions) is in [`supabase/setup.sql`](supabase/setup.sql).
+- Two settings, both safe to publish: `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` (see `.env.example`).
 
-Opened directly in a browser, it shows the layout but cannot load or save data.
+```bash
+npm install
+npm run dev     # local development
+npm run build   # what Vercel runs; output in dist/
+```
 
-It will be ported later to a standalone site (Supabase with Google login, hosted on Vercel). That rebuild has not started yet.
+## Who can do what
 
-## Data model (artifact database)
+The rules are enforced by the database (Postgres row-level security), not only by the page.
 
-| Collection | Document id | Fields |
+- The first person to sign in becomes the admin. Everyone else waits until the admin lets them in (Households → People).
+- Everyone who is let in can see everything and add, edit or remove households.
+- Only the admin assigns months and accepts or declines swap/move requests. Accepting applies the change in one step (`accept_request`).
+- You can only ask for changes for your own household, and withdraw your own requests.
+- Only members of a household ("I belong to") can announce, edit or cancel its dinner, add guests and remove people from its list.
+- You can only create, change or cancel your own RSVP. The database stamps the sign-up time, so nobody can jump the queue.
+
+## Data model
+
+| Table | Key | Columns |
 | --- | --- | --- |
-| `households` | random | `name`, `hosts`, `address`, `active` (participates this year), `created` |
-| `assign` | `{year}_{householdId}` | `year`, `hid`, `month` (0–11); written by the admin only |
-| `requests` | random | `year`, `hid`, `type` (`swap` or `move`), `target`, `fromMonth`, `toMonth`, `note`, `by`, `status` (`pending`, `accepted`, `declined`, `withdrawn`), `at` |
-| `members` | user id | `hid`: the household the user says they belong to |
-| `events` | `{year}_{householdId}` | `date`, `time`, `cap` (seats), `note`, `by`, `at` |
-| `rsvps` | `{eventId}__{userId}` (or `__g…` for host-added guests) | `eid`, `uid`, `name`, `size` (1–6), `at`, `byHost` |
-| `settings` | `app` | `year`: the current year |
+| `profiles` | user id | `name`, `email` (from Google), `household_id` ("I belong to"), `approved`, `is_admin` |
+| `households` | uuid | `name`, `hosts`, `address`, `active` (participates this year), `created_at` |
+| `assignments` | `year` + `household_id` | `month` (0–11) |
+| `requests` | uuid | `year`, `household_id`, `type` (`swap`/`move`), `target_household_id` or `target_month`, `from_month`, `to_month`, `note`, `created_by`, `status` (`pending`, `accepted`, `declined`, `withdrawn`), `created_at`, `decided_at` |
+| `events` | uuid (one per `year` + `household_id`) | `date`, `time`, `seats`, `note` |
+| `rsvps` | uuid | `event_id`, `user_id` (empty for a guest the host added), `added_by`, `name`, `size` (1–6), `created_at` |
 
-Seats fill strictly in RSVP order; everyone after the first party that doesn't fit goes on the waiting list. Only members of a household can announce its dinner and manage its guest list (enforced in the UI only).
+Seats fill strictly in RSVP order; everyone after the first party that doesn't fit goes on the waiting list. Removing a household also removes its months, requests, dinners and their RSVPs.
+
+## History
+
+The first version ran as a claude.ai artifact; its single-file source is in the git history (commit `6cfb34b`).
