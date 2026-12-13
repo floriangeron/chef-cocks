@@ -1,0 +1,489 @@
+import { createClient } from '@supabase/supabase-js';
+
+const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL;
+const SUPABASE_KEY = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY || import.meta.env.VITE_SUPABASE_ANON_KEY;
+
+const MONTHS = ['January','February','March','April','May','June','July','August','September','October','November','December'];
+const MS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const S = {openHh:new Set(),uid:null,me:null,myName:'',admin:false,year:null,hh:[],assign:{},req:[],members:{},names:{},people:[],ev:{},evById:{},rsvp:[],editing:false,ready:false};
+const today = new Date();
+const status = t => { $('#status').textContent = t || ''; };
+const VIEWS = ['calendar','dinners','households','requests'];
+
+const sb = SUPABASE_URL && SUPABASE_KEY
+  ? createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { flowType: 'pkce', detectSessionInUrl: true, persistSession: true } })
+  : null;
+
+/* ---------- routing ---------- */
+function route(){
+ const gated = !S.ready;
+ document.body.classList.toggle('gated', gated);
+ $('#v-gate').hidden = !gated;
+ const v = VIEWS.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'calendar';
+ for (const a of document.querySelectorAll('nav a')) a.toggleAttribute('aria-current', a.dataset.v === v);
+ for (const s of VIEWS) $('#v-'+s).hidden = gated || s !== v;
+}
+addEventListener('hashchange', route);
+
+/* ---------- helpers ---------- */
+const yearOf = () => S.year;
+const active = () => S.hh.filter(h => h.active !== false).sort((a,b) => (a.name||'').localeCompare(b.name||''));
+const hName = id => { const h = S.hh.find(x => x.id === id); return h ? (h.name || 'Unnamed household') : 'Removed household'; };
+const monthOf = hid => { const a = S.assign[yearOf()+'_'+hid]; return a && Number.isInteger(a.month) ? a.month : null; };
+const myHid = () => S.uid ? S.members[S.uid] || '' : '';
+const evOf = hid => { const e = S.ev[yearOf()+'_'+hid]; return e && e.date ? e : null; };
+const dOf = e => { const [y,m,d] = e.date.split('-').map(Number); return new Date(y, m-1, d); };
+const tile = e => { const d = dOf(e); return `<div class="tile"><b>${d.getDate()}</b><span>${MS[d.getMonth()]}</span></div>`; };
+const ini = n => esc((String(n||'?').replace(/^(the|de|het)\s+/i,'').match(/\p{L}|\d/u) || ['?'])[0].toUpperCase());
+const fmtWhen = e => dOf(e).toLocaleDateString(undefined, {weekday:'short',day:'numeric',month:'short'}) + (e.time ? ', '+e.time : '');
+function lists(eid){
+ const e = S.ev[eid]; const cap = e ? Math.max(0, +e.cap || 0) : 0;
+ const rs = S.rsvp.filter(r => r.eid === eid).sort((a,b) => (a.at||0)-(b.at||0) || a.id.localeCompare(b.id));
+ const going = [], wait = []; let used = 0;
+ for (const r of rs){ const n = Math.max(1, +r.size || 1); if (!wait.length && used+n <= cap){ going.push(r); used += n; } else wait.push(r); }
+ return {going, wait, used, cap};
+}
+const canHost = hid => !!S.uid && !!hid && hid === myHid();
+const ms = t => t ? new Date(t).getTime() : 0;
+
+/* Run a Supabase call; throw its error so guard() can show it. */
+async function run(q){ const {data, error} = await q; if (error) throw error; return data; }
+async function guard(p, msg){
+ try { return (await p) ?? true; }
+ catch(e){ console.error(e); status(msg || ('Could not save: ' + (e && e.message || e))); return false; }
+}
+
+/* ---------- render ---------- */
+function renderYear(){
+ const sel = $('#year'); const base = today.getFullYear();
+ const ys = new Set([base-1, base, base+1, S.year]);
+ for (const k of Object.values(S.assign)) ys.add(k.year);
+ const list = [...ys].filter(Boolean).sort();
+ sel.innerHTML = list.map(y => `<option value="${y}"${y===S.year?' selected':''}>${y}</option>`).join('');
+}
+function renderMe(){
+ const sel = $('#me'); if (document.activeElement === sel) return;
+ sel.innerHTML = '<option value="">Choose household</option>' + active().map(h => `<option value="${esc(h.id)}"${h.id===myHid()?' selected':''}>${esc(h.name||'Unnamed household')}</option>`).join('');
+ sel.disabled = !S.uid;
+}
+function chip(h){
+ const mine = h.id === myHid();
+ const pend = S.req.some(r => r.status==='pending' && r.year===yearOf() && r.hid===h.id);
+ const e = evOf(h.id); const hasM = monthOf(h.id) !== null;
+ const b = [];
+ if (hasM && canHost(h.id)) b.push(`<button data-ev="${esc(h.id)}">${e?'Edit dinner':'Set date &amp; time'}</button>`);
+ if (mine && hasM) b.push(pend ? '<span class="tag2">Request pending</span>' : `<button data-req="${esc(h.id)}">Request a change</button>`);
+ if (e && !mine) b.push(`<button data-go="${esc(h.id)}">RSVP</button>`);
+ let when = '';
+ if (e){ const L = lists(yearOf()+'_'+h.id); when = `<span class="when">${esc(fmtWhen(e))} · ${L.used}/${L.cap} seats${L.wait.length?' · '+L.wait.length+' waiting':''}</span>`; }
+ return `<div class="chip${mine?' mine':''}"><b>${esc(h.name||'Unnamed household')}${mine?' <span class="tag2" style="display:inline">· you</span>':''}</b>${h.hosts?`<span>${esc(h.hosts)}</span>`:''}${h.address?`<span>${esc(h.address)}</span>`:''}${when}${b.length?`<div class="act row">${b.join('')}</div>`:''}</div>`;
+}
+function renderNext(){
+ const t = today.getFullYear()+'-'+String(today.getMonth()+1).padStart(2,'0')+'-'+String(today.getDate()).padStart(2,'0');
+ const all = Object.entries(S.ev).filter(([k,e]) => e && e.date && e.date >= t && S.hh.some(h => h.id===e.hid && h.active!==false)).sort((a,b) => (a[1].date+(a[1].time||'')).localeCompare(b[1].date+(b[1].time||'')));
+ const box = $('#next');
+ if (!all.length){ box.innerHTML = ''; return; }
+ const [eid, e] = all[0]; const h = S.hh.find(x => x.id===e.hid); const L = lists(eid); const pct = L.cap ? Math.min(100, L.used/L.cap*100) : 100;
+ const mineR = S.rsvp.find(r => r.eid===eid && r.uid===S.uid); const host = e.hid === myHid();
+ const days = Math.round((dOf(e) - new Date(today.getFullYear(), today.getMonth(), today.getDate()))/864e5);
+ const when = days===0 ? 'Tonight' : days===1 ? 'Tomorrow' : 'In '+days+' days';
+ const st = host ? 'You’re hosting' : mineR ? (L.going.includes(mineR) ? 'You’re going' : 'You’re on the waiting list') : (L.used<L.cap && !L.wait.length ? 'Seats available' : 'Full, waiting list open');
+ box.innerHTML = `<div class="next">${tile(e)}<div><p class="eyebrow">Next dinner · ${esc(when)}</p><h3>${esc(h?h.name||'Unnamed household':'')}</h3><p>${esc(fmtWhen(e))}${h&&h.address?' · '+esc(h.address):''}</p></div>
+ <div class="go"><div style="flex:1 1 200px"><div class="sl">${L.used} of ${L.cap} seats · ${esc(st)}</div><div class="seats" style="margin-top:6px"><i style="width:${pct}%"></i></div></div><button class="acc" data-go="1">${host||mineR?'See guest list':'RSVP'}</button></div></div>`;
+}
+function renderCal(){
+ const y = yearOf(); $('#calTitle').textContent = 'Who hosts when in '+y;
+ const hs = active();
+ $('#months').innerHTML = MONTHS.map((m,i) => {
+  const here = hs.filter(h => monthOf(h.id)===i);
+  const now = y===today.getFullYear() && i===today.getMonth();
+  if (!here.length) return `<div class="month open${now?' now':''}"><div class="mn">${MS[i]}</div><div class="empty">No dinner planned</div></div>`;
+  return `<div class="month${now?' now':''}"><div class="mn">${MS[i]}<small>${here.length>1?here.length+' dinners':''}</small></div><div class="list">${here.map(chip).join('')}</div></div>`;
+ }).join('');
+ renderNext();
+ const un = hs.filter(h => monthOf(h.id)===null);
+ $('#unassignedBox').hidden = !un.length;
+ $('#unassigned').innerHTML = un.map(chip).join('');
+ $('#adminTools').hidden = !S.admin;
+ $('#spread').disabled = !un.length;
+ $('#editToggle').textContent = S.editing ? 'Done' : 'Edit months';
+ $('#assignEdit').hidden = !(S.admin && S.editing);
+ if (S.admin && S.editing && !$('#assignRows').contains(document.activeElement)){
+  $('#assignRows').innerHTML = hs.map(h => { const mo = monthOf(h.id); return `<tr><td>${esc(h.name||'Unnamed household')}</td><td><select data-assign="${esc(h.id)}" aria-label="Month for ${esc(h.name)}"><option value="">Not assigned</option>${MONTHS.map((m,i) => `<option value="${i}"${mo===i?' selected':''}>${m}</option>`).join('')}</select></td></tr>`; }).join('') || '<tr><td colspan="2" class="empty">Add households first.</td></tr>';
+ }
+}
+function renderHh(){
+ const box = $('#hhList');
+ const ae = document.activeElement;
+ if (box.contains(ae) && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName) && ae.type !== 'checkbox'){ box.dataset.stale = '1'; }
+ else {
+  delete box.dataset.stale;
+  const hs = [...S.hh].sort((a,b) => (a.created||0)-(b.created||0));
+  box.innerHTML = hs.map(h => `<div class="hcard${h.active===false?' off':''}" data-id="${esc(h.id)}">
+  <div class="hh-top"><span class="av">${ini(h.name)}</span><div><b>${esc(h.name||'New household')}</b><div class="hint" style="margin:0">${monthOf(h.id)!==null?'Hosts in '+MONTHS[monthOf(h.id)]+' '+yearOf():'No month yet'}</div></div></div>
+  <div class="sum">${h.hosts?`<span>${esc(h.hosts)}</span>`:''}${h.address?`<span>${esc(h.address)}</span>`:''}</div>
+  <details${S.openHh.has(h.id)||!h.name?' open':''}><summary>Edit details</summary><div class="fields">
+  <label>Household name<input data-f="name" value="${esc(h.name)}" placeholder="e.g. The Jansens" maxlength="200"></label>
+  <label>Hosts<input data-f="hosts" value="${esc(h.hosts)}" placeholder="e.g. Anna & Tom" maxlength="200"></label>
+  <label>Address<input data-f="address" value="${esc(h.address)}" placeholder="Street, city" maxlength="200"></label>
+  </div></details>
+  <div class="tools"><label class="check"><input type="checkbox" data-f="active"${h.active!==false?' checked':''}> Participates</label>
+  <button class="ghost" data-del="${esc(h.id)}">Remove</button></div>
+  <p class="hint" style="margin:0">${(() => { const m = Object.keys(S.members).filter(u => S.members[u]===h.id); return m.length ? 'Members in the app: '+m.map(u => esc(u===S.uid ? 'you' : (S.names[u]||'someone'))).join(', ') : 'No one has joined this household in the app yet.'; })()}</p></div>`).join('') || '<div class="empty">No households yet. Add the first one.</div>';
+ }
+ renderPeople();
+}
+function renderPeople(){
+ const box = $('#people');
+ box.hidden = !S.admin;
+ if (S.admin){
+  const waiting = S.people.filter(p => !p.approved);
+  const inn = S.people.filter(p => p.approved).sort((a,b) => (a.name||'').localeCompare(b.name||''));
+  const row = (p, btn) => `<div class="person"><div><p><b>${esc(p.name||'(no name)')}</b>${p.is_admin?' <span class="badge" style="font-size:12px;padding:2px 8px">Admin</span>':''}</p><p class="meta">${esc(p.email)}${p.household_id?' · '+esc(hName(p.household_id)):''}</p></div>${btn}</div>`;
+  box.innerHTML = `<h3>People</h3><p class="lead" style="margin:0">Only you see this. People who sign in with Google wait here until you let them in.</p>`
+   + (waiting.length ? `<h4 style="margin:12px 0 0;color:var(--mute);font-weight:500">Waiting to be let in</h4>` + waiting.map(p => row(p, `<div class="row"><button class="pri" data-allow="${esc(p.id)}">Let in</button></div>`)).join('') : '<p class="empty">No one is waiting to be let in.</p>')
+   + `<h4 style="margin:12px 0 0;color:var(--mute);font-weight:500">Have access (${inn.length})</h4>`
+   + inn.map(p => row(p, p.id===S.uid ? '' : `<button class="ghost" data-deny="${esc(p.id)}">Remove access</button>`)).join('');
+ }
+ $('#acct').innerHTML = `<span>Signed in as <b>${esc(S.myName||'you')}</b>${S.me&&S.me.email?' ('+esc(S.me.email)+')':''}</span><button class="ghost" data-signout="1">Sign out</button>`;
+}
+function reqText(r){
+ const who = esc(hName(r.hid));
+ if (r.type==='swap') return `<b>${who}</b> wants to swap with <b>${esc(hName(r.target))}</b>` + (r.fromMonth!=null && r.toMonth!=null ? ` (${MONTHS[r.fromMonth]} ↔ ${MONTHS[r.toMonth]})` : '');
+ return `<b>${who}</b> wants to move` + (r.fromMonth!=null ? ` from ${MONTHS[r.fromMonth]}` : '') + ` to <b>${MONTHS[r.target]||'?'}</b>`;
+}
+function renderReq(){
+ const y = yearOf(); const rs = S.req.filter(r => r.year===y).sort((a,b) => (b.at||0)-(a.at||0));
+ const pend = rs.filter(r => r.status==='pending'), done = rs.filter(r => r.status!=='pending');
+ const n = $('#reqN'); n.hidden = !pend.length; n.textContent = pend.length;
+ $('#reqPending').innerHTML = pend.map(r => {
+  const mine = r.by === S.uid;
+  const btns = (S.admin ? `<button class="pri" data-acc="${esc(r.id)}">Accept</button><button data-dec="${esc(r.id)}">Decline</button>` : '') + (mine && !S.admin ? `<button data-wd="${esc(r.id)}">Withdraw</button>` : '');
+  return `<div class="req"><div><p>${reqText(r)}</p>${r.note?`<p class="note">“${esc(r.note)}”</p>`:''}<p class="meta">Sent ${new Date(r.at).toLocaleDateString()}${r.by&&S.names[r.by]?' by '+esc(S.names[r.by]):''}</p></div><div class="row">${btns||'<span class="meta">Waiting for the admin</span>'}</div></div>`;
+ }).join('') || '<div class="empty">No open requests.</div>';
+ $('#reqDone').innerHTML = done.slice(0,30).map(r => `<div class="req"><div><p>${reqText(r)}</p><p class="meta">${new Date(r.at).toLocaleDateString()}</p></div><span class="st-${esc(r.status)}">${esc(r.status[0].toUpperCase()+r.status.slice(1))}</span></div>`).join('') || '<div class="empty">Nothing yet.</div>';
+}
+function renderDin(){
+ const y = yearOf(); $('#dinTitle').textContent = 'Dinners in '+y;
+ $('#noHh').hidden = !S.uid || !!myHid();
+ const evs = active().map(h => ({h, e:evOf(h.id)})).filter(x => x.e).sort((a,b) => (a.e.date+(a.e.time||'')).localeCompare(b.e.date+(b.e.time||'')));
+ $('#dinList').innerHTML = evs.map(({h,e}) => {
+  const eid = y+'_'+h.id; const L = lists(eid); const pct = L.cap ? Math.min(100, L.used/L.cap*100) : 100;
+  const mineR = S.rsvp.find(r => r.eid===eid && r.uid===S.uid);
+  const host = h.id === myHid();
+  const edit = canHost(h.id);
+  const li = r => `<li${r.uid===S.uid?' class="me"':''}><span class="nm">${esc(r.name||'Someone')}${(+r.size||1)>1?' <span class="meta">· '+(+r.size)+' people</span>':''}${r.byHost?' <span class="meta">· added by host</span>':''}</span>${edit?`<button class="ghost kick" data-kick="${esc(r.id)}">Remove</button>`:''}</li>`;
+  let you = '';
+  if (host) you = `<div class="you">This is your dinner.</div>`;
+  else if (mineR){ const inn = L.going.includes(mineR); you = `<div class="you ${inn?'in':'wait'}">${inn?'You’re on the guest list.':'You’re number '+(L.wait.indexOf(mineR)+1)+' on the waiting list.'}</div>`; }
+  let btn = '';
+  if (mineR) btn = `<div class="row"><button data-rs="${esc(eid)}">Change</button><button class="ghost" data-unrs="${esc(mineR.id)}">Cancel my RSVP</button></div>`;
+  else if (!host) btn = `<button class="pri" data-rs="${esc(eid)}">${L.used<L.cap&&!L.wait.length?'RSVP':'Join waiting list'}</button>`;
+  if (edit) btn += `<button data-ev="${esc(h.id)}">Edit dinner</button><button data-add="${esc(eid)}">Add a guest</button>`;
+  const d = dOf(e);
+  return `<article class="din"><div class="hd">${tile(e)}<div><h3>${esc(h.name||'Unnamed household')}</h3><p>${esc(d.toLocaleDateString(undefined,{weekday:'long'}))}${e.time?' at '+esc(e.time):''}${h.hosts?' · '+esc(h.hosts):''}</p>${h.address?`<p>${esc(h.address)}</p>`:''}</div></div>
+  <div class="bd">${e.note?`<p class="note">${esc(e.note)}</p>`:''}
+  <div><h4><span>${L.used} of ${L.cap} seats taken</span><span>${L.cap-L.used>0&&!L.wait.length?(L.cap-L.used)+' left':'Full'}</span></h4><div class="seats"><i style="width:${pct}%"></i></div></div>
+  ${you}
+  <div><h4>Guests</h4>${L.going.length?`<ol>${L.going.map(li).join('')}</ol>`:'<div class="empty">No one yet. Be the first.</div>'}</div>
+  ${L.wait.length?`<div><h4>Waiting list</h4><ol>${L.wait.map(li).join('')}</ol></div>`:''}
+  <div class="row">${btn}</div></div></article>`;
+ }).join('') || '<div class="empty">No dinner has a date yet. Hosts set theirs from the calendar with “Set date &amp; time”.</div>';
+}
+function render(){
+ route();
+ if (!S.ready) return;
+ $('#adminBadge').hidden = !S.admin;
+ renderYear(); renderMe(); renderCal(); renderDin(); renderHh(); renderReq();
+}
+
+/* ---------- sign-in and waiting screens ---------- */
+const G_ICON = '<svg class="g" viewBox="0 0 48 48" aria-hidden="true"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 13 4 4 13 4 24s9 20 20 20 20-9 20-20c0-1.3-.1-2.4-.4-3.5z"/><path fill="#FF3D00" d="m6.3 14.7 6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-8l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z"/></svg>';
+function gate(kind){
+ S.ready = false; status(''); route();
+ const box = $('#gate');
+ if (kind === 'config') box.innerHTML = `<h2>Almost there</h2><p>This site is not connected to its database yet. Set <code>VITE_SUPABASE_URL</code> and <code>VITE_SUPABASE_PUBLISHABLE_KEY</code> (see SETUP.md) and deploy again.</p>`;
+ else if (kind === 'signin') box.innerHTML = `<h2>Welcome</h2><p>Sign in to see who hosts when and to RSVP for dinners.</p><button class="pri" data-signin="1">${G_ICON} Continue with Google</button>`;
+ else box.innerHTML = `<h2>Almost in</h2><p>Thanks${S.myName?', '+esc(S.myName.split(' ')[0]):''}. The organiser needs to let you in once. This page opens by itself as soon as that’s done.</p><div class="row" style="justify-content:center"><button data-recheck="1">Check again</button><button class="ghost" data-signout="1">Sign out</button></div><p class="hint">Signed in as ${esc(S.me&&S.me.email||'')}</p>`;
+}
+document.addEventListener('click', async e => {
+ if (e.target.closest('[data-signin]')){
+  const { error } = await sb.auth.signInWithOAuth({ provider:'google', options:{ redirectTo: location.origin + location.pathname } });
+  if (error) status('Could not start Google sign-in: ' + error.message);
+ } else if (e.target.closest('[data-signout]')){
+  await sb.auth.signOut(); location.hash = ''; location.reload();
+ } else if (e.target.closest('[data-recheck]')){
+  start(true);
+ }
+});
+
+/* ---------- data ---------- */
+const TABLES = ['profiles','households','assignments','requests','events','rsvps'];
+const LOAD = {
+ async profiles(){
+  const rows = await run(sb.from('profiles').select('id,name,email,household_id,approved,is_admin'));
+  S.people = rows; S.members = {}; S.names = {};
+  for (const p of rows){ if (p.approved && p.household_id) S.members[p.id] = p.household_id; S.names[p.id] = p.name; }
+  const me = rows.find(p => p.id === S.uid);
+  if (me){ S.me = me; S.myName = me.name; S.admin = me.approved && me.is_admin; }
+ },
+ async households(){
+  const rows = await run(sb.from('households').select('*'));
+  S.hh = rows.map(h => ({id:h.id, name:h.name, hosts:h.hosts, address:h.address, active:h.active, created:ms(h.created_at)}));
+ },
+ async assignments(){
+  const rows = await run(sb.from('assignments').select('year,household_id,month'));
+  const o = {}; for (const a of rows) o[a.year+'_'+a.household_id] = {year:a.year, hid:a.household_id, month:a.month}; S.assign = o;
+ },
+ async requests(){
+  const rows = await run(sb.from('requests').select('*'));
+  S.req = rows.map(r => ({id:r.id, year:r.year, hid:r.household_id, type:r.type, target:r.type==='swap'?r.target_household_id:r.target_month, fromMonth:r.from_month, toMonth:r.to_month, note:r.note, by:r.created_by, status:r.status, at:ms(r.created_at)}));
+ },
+ async events(){
+  const rows = await run(sb.from('events').select('*'));
+  const o = {}, byId = {};
+  for (const e of rows){ const k = e.year+'_'+e.household_id; o[k] = {id:e.id, year:e.year, hid:e.household_id, date:e.date, time:e.time, cap:e.seats, note:e.note}; byId[e.id] = k; }
+  S.ev = o; S.evById = byId;
+  await LOAD.rsvps();
+ },
+ async rsvps(){
+  const rows = await run(sb.from('rsvps').select('*'));
+  S.rsvp = rows.map(r => ({id:r.id, eid:S.evById[r.event_id] || ('?'+r.event_id), uid:r.user_id, name:r.name, size:r.size, at:ms(r.created_at), byHost:!!r.added_by}));
+ },
+};
+async function refresh(...tables){
+ try {
+  for (const t of tables) await LOAD[t]();
+  if (!S.ready){ if (S.me && S.me.approved) start(true); return; }
+  render();
+ }
+ catch(e){ console.error(e); status('Could not load the latest data. Reload the page to try again.'); }
+}
+const pending = new Set(); let pendTimer = null;
+function queue(t){ pending.add(t); clearTimeout(pendTimer); pendTimer = setTimeout(() => { const ts = [...pending]; pending.clear(); refresh(...ts); }, 150); }
+let channel = null;
+function subscribe(){
+ if (channel) return;
+ channel = sb.channel('changes');
+ for (const t of TABLES) channel.on('postgres_changes', {event:'*', schema:'public', table:t}, () => queue(t));
+ channel.subscribe();
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && S.ready) refresh(...TABLES); });
+
+let starting = false;
+async function start(force){
+ if (starting && !force) return; starting = true;
+ try {
+  const { data:{ session } } = await sb.auth.getSession();
+  if (!session){ starting = false; return gate('signin'); }
+  if (location.search.includes('code=')) history.replaceState(null, '', location.pathname + location.hash);
+  S.uid = session.user.id;
+  await LOAD.profiles();
+  subscribe();
+  if (!S.me || !S.me.approved){ starting = false; return gate('waiting'); }
+  status('Loading…');
+  await Promise.all([LOAD.households(), LOAD.assignments(), LOAD.requests(), LOAD.events()]);
+  S.ready = true; status(''); render();
+ } catch(e){
+  console.error(e); status('Could not reach the database. Reload the page to try again.');
+ }
+ starting = false;
+}
+
+/* ---------- events ---------- */
+$('#year').addEventListener('change', e => { S.year = +e.target.value; S.editing = false; render(); });
+$('#me').addEventListener('change', async e => {
+ if (!S.uid) return; const v = e.target.value || null;
+ if (await guard(run(sb.from('profiles').update({household_id:v}).eq('id', S.uid)), 'Could not save which household you are.')) refresh('profiles');
+});
+$('#editToggle').addEventListener('click', () => { S.editing = !S.editing; renderCal(); });
+function setMonth(hid, m){
+ const y = yearOf();
+ return m === null
+  ? run(sb.from('assignments').delete().eq('year', y).eq('household_id', hid))
+  : run(sb.from('assignments').upsert({year:y, household_id:hid, month:m, updated_at:new Date().toISOString()}, {onConflict:'year,household_id'}));
+}
+$('#assignRows').addEventListener('change', async e => {
+ const hid = e.target.dataset.assign; if (!hid) return;
+ const v = e.target.value; if (await guard(setMonth(hid, v==='' ? null : +v))) refresh('assignments');
+});
+$('#spread').addEventListener('click', async () => {
+ const hs = active(); const count = Array(12).fill(0);
+ for (const h of hs){ const m = monthOf(h.id); if (m !== null) count[m]++; }
+ const un = hs.filter(h => monthOf(h.id) === null);
+ $('#spread').disabled = true;
+ for (const h of un){ const min = Math.min(...count); const m = count.indexOf(min); count[m]++; if (!await guard(setMonth(h.id, m))) break; }
+ refresh('assignments');
+});
+$('#addHh').addEventListener('click', async () => {
+ const row = await guard(run(sb.from('households').insert({name:'', hosts:'', address:'', active:true}).select('id').single()));
+ if (row && row.id){
+  await refresh('households');
+  const i = document.querySelector(`.hcard[data-id="${row.id}"] input`); i && i.focus();
+ }
+});
+const hhBox = $('#hhList');
+hhBox.addEventListener('change', async e => {
+ const f = e.target.dataset.f; const card = e.target.closest('.hcard'); if (!f || !card) return;
+ const val = f==='active' ? e.target.checked : e.target.value.trim().slice(0,200);
+ const h = S.hh.find(x => x.id === card.dataset.id); if (h && h[f] === val) return;
+ if (await guard(run(sb.from('households').update({[f]:val}).eq('id', card.dataset.id)))) refresh('households');
+});
+hhBox.addEventListener('toggle', e => { const c = e.target.closest && e.target.closest('.hcard'); if (c && e.target.tagName === 'DETAILS'){ e.target.open ? S.openHh.add(c.dataset.id) : S.openHh.delete(c.dataset.id); } }, true);
+hhBox.addEventListener('focusout', () => setTimeout(() => { if (hhBox.dataset.stale && !hhBox.contains(document.activeElement)) renderHh(); }, 0));
+hhBox.addEventListener('click', async e => {
+ const b = e.target.closest('[data-del]'); if (!b) return;
+ const hid = b.dataset.del;
+ if (!await ask('Remove '+hName(hid)+'?', 'This deletes the household, its months, planned dinners and their RSVPs. If they only skip this year, untick “Participates” instead.', 'Remove household')) return;
+ if (await guard(run(sb.from('households').delete().eq('id', hid)))) refresh(...TABLES);
+});
+$('#people').addEventListener('click', async e => {
+ const a = e.target.closest('[data-allow]'), d = e.target.closest('[data-deny]');
+ if (!a && !d) return;
+ const id = (a||d).dataset.allow || (a||d).dataset.deny;
+ if (d && !await ask('Remove access for '+(S.names[id]||'this person')+'?', 'They can no longer see or change anything. You can let them in again later.', 'Remove access')) return;
+ (a||d).disabled = true;
+ if (await guard(run(sb.rpc('set_approved', {target:id, allow:!!a})))) refresh('profiles');
+});
+
+/* confirm dialog */
+const askDlg = $('#askDlg'); let askRes = null;
+function ask(t, p, yes){
+ $('#askT').textContent = t; $('#askP').textContent = p; $('#askYes').textContent = yes;
+ return new Promise(r => { askRes = r; try { askDlg.showModal(); } catch { askDlg.setAttribute('open',''); } });
+}
+const askDone = v => { if (askRes){ const r = askRes; askRes = null; r(v); } askDlg.close(); };
+$('#askForm').addEventListener('submit', e => { e.preventDefault(); askDone(true); });
+$('#askNo').addEventListener('click', () => askDone(false));
+askDlg.addEventListener('close', () => { if (askRes){ const r = askRes; askRes = null; r(false); } });
+
+/* request dialog */
+const dlg = $('#dlg'); let reqHid = null;
+function kindUI(){ const k = document.querySelector('input[name=kind]:checked').value; $('#swapL').hidden = k!=='swap'; $('#moveL').hidden = k!=='move'; }
+for (const r of document.querySelectorAll('input[name=kind]')) r.addEventListener('change', kindUI);
+$('#v-calendar').addEventListener('click', e => {
+ const b = e.target.closest('[data-req]'); if (!b) return;
+ reqHid = b.dataset.req; const cur = monthOf(reqHid);
+ $('#reqFor').textContent = hName(reqHid)+' currently hosts in '+(cur!==null ? MONTHS[cur] : 'no month yet')+'.';
+ const others = active().filter(h => h.id!==reqHid && monthOf(h.id)!==null && monthOf(h.id)!==cur);
+ $('#swapWith').innerHTML = others.map(h => `<option value="${esc(h.id)}">${esc(h.name||'Unnamed')} (${MONTHS[monthOf(h.id)]})</option>`).join('') || '<option value="">No one to swap with</option>';
+ $('#moveTo').innerHTML = MONTHS.map((m,i) => i===cur ? '' : `<option value="${i}">${m}</option>`).join('');
+ $('#reqNote').value = ''; kindUI();
+ try { dlg.showModal(); } catch { dlg.setAttribute('open',''); }
+});
+$('#dlgCancel').addEventListener('click', () => dlg.close());
+$('#reqForm').addEventListener('submit', async e => {
+ e.preventDefault(); if (!reqHid) return;
+ const k = document.querySelector('input[name=kind]:checked').value;
+ const target = k==='swap' ? $('#swapWith').value : +$('#moveTo').value;
+ if (k==='swap' && !target) return;
+ const data = {year:yearOf(), household_id:reqHid, type:k, target_household_id:k==='swap'?target:null, target_month:k==='move'?target:null, from_month:monthOf(reqHid), to_month:k==='swap'?monthOf(target):target, note:$('#reqNote').value.trim().slice(0,300)};
+ if (await guard(run(sb.from('requests').insert(data)))){ dlg.close(); location.hash = 'requests'; refresh('requests'); }
+});
+
+/* dinner date dialog */
+const evDlg = $('#evDlg'); let evHid = null;
+const pad = n => String(n).padStart(2,'0');
+function openEv(hid){
+ evHid = hid; const y = yearOf(); const m = monthOf(hid); const e = evOf(hid);
+ $('#evFor').textContent = hName(hid)+(m!==null ? ' hosts in '+MONTHS[m]+' '+y+'.' : '.');
+ const d = $('#evDate');
+ if (m !== null){ d.min = `${y}-${pad(m+1)}-01`; d.max = `${y}-${pad(m+1)}-${pad(new Date(y,m+1,0).getDate())}`; } else { d.min = `${y}-01-01`; d.max = `${y}-12-31`; }
+ d.value = e ? e.date : ''; $('#evTime').value = e && e.time || '19:00'; $('#evCap').value = e ? e.cap : 8; $('#evNote').value = e && e.note || '';
+ $('#evDel').hidden = !e;
+ try { evDlg.showModal(); } catch { evDlg.setAttribute('open',''); }
+}
+document.addEventListener('click', e => {
+ const b = e.target.closest('[data-ev]'); if (b){ openEv(b.dataset.ev); return; }
+ const g = e.target.closest('[data-go]'); if (g){ location.hash = 'dinners'; }
+});
+$('#evCancel').addEventListener('click', () => evDlg.close());
+$('#evForm').addEventListener('submit', async e => {
+ e.preventDefault(); if (!evHid) return;
+ const y = yearOf(); const cap = Math.max(1, Math.min(60, parseInt($('#evCap').value,10) || 1));
+ const data = {date:$('#evDate').value, time:$('#evTime').value.slice(0,5), seats:cap, note:$('#evNote').value.trim().slice(0,400)};
+ if (!data.date) return;
+ const prev = evOf(evHid);
+ const q = prev ? sb.from('events').update(data).eq('id', prev.id) : sb.from('events').insert({...data, year:y, household_id:evHid});
+ if (await guard(run(q))){ evDlg.close(); location.hash = 'dinners'; refresh('events'); }
+});
+$('#evDel').addEventListener('click', async () => {
+ if (!await ask('Cancel this dinner?', 'The date is removed and everyone’s RSVP is deleted. You can announce a new date afterwards.', 'Cancel dinner')) return;
+ const e = evOf(evHid); if (!e) return;
+ if (await guard(run(sb.from('events').delete().eq('id', e.id)))){ evDlg.close(); refresh('events'); }
+});
+
+/* RSVP */
+const rsDlg = $('#rsDlg'); let rsEid = null, rsAdd = false;
+$('#dinList').addEventListener('click', async e => {
+ const a = e.target.closest('[data-add]');
+ if (a){
+  rsEid = a.dataset.add; rsAdd = true; const ev = S.ev[rsEid];
+  rsDlg.querySelector('h2').textContent = 'Add a guest';
+  $('#rsFor').textContent = 'Adds someone to the end of the list for '+fmtWhen(ev)+'. Use it for guests who aren’t in the app.';
+  $('#rsName').value = ''; $('#rsSize').value = '1';
+  try { rsDlg.showModal(); } catch { rsDlg.setAttribute('open',''); }
+  return;
+ }
+ const k = e.target.closest('[data-kick]');
+ if (k){
+  const r = S.rsvp.find(x => x.id === k.dataset.kick);
+  if (!await ask('Remove '+((r&&r.name)||'this guest')+'?', 'They are taken off the list. The next person on the waiting list moves up.', 'Remove')) return;
+  k.disabled = true; if (await guard(run(sb.from('rsvps').delete().eq('id', k.dataset.kick)))) refresh('rsvps'); return;
+ }
+ const b = e.target.closest('[data-rs]');
+ if (b){
+  rsEid = b.dataset.rs; rsAdd = false; rsDlg.querySelector('h2').textContent = 'RSVP'; const ev = S.ev[rsEid]; const mine = S.rsvp.find(r => r.eid===rsEid && r.uid===S.uid);
+  $('#rsFor').textContent = hName(ev.hid)+', '+fmtWhen(ev)+'.';
+  let saved = ''; try { saved = localStorage.getItem('rsName') || ''; } catch {}
+  $('#rsName').value = mine ? mine.name : (saved || S.myName); $('#rsSize').value = String(mine ? mine.size : 2);
+  try { rsDlg.showModal(); } catch { rsDlg.setAttribute('open',''); }
+  return;
+ }
+ const u = e.target.closest('[data-unrs]');
+ if (u){
+  if (!await ask('Cancel your RSVP?', 'Your seat goes to the next person on the waiting list.', 'Cancel RSVP')) return;
+  u.disabled = true; if (await guard(run(sb.from('rsvps').delete().eq('id', u.dataset.unrs)))) refresh('rsvps'); return;
+ }
+});
+$('#rsCancel').addEventListener('click', () => rsDlg.close());
+$('#rsForm').addEventListener('submit', async e => {
+ e.preventDefault(); if (!S.uid || !rsEid) return;
+ const ev = S.ev[rsEid]; if (!ev) return;
+ const name = $('#rsName').value.trim().slice(0,80); if (!name) return;
+ const size = Math.max(1, Math.min(6, +$('#rsSize').value || 1));
+ if (rsAdd){
+  if (!canHost(ev.hid)) return;
+  if (await guard(run(sb.from('rsvps').insert({event_id:ev.id, user_id:null, added_by:S.uid, name, size})))){ rsDlg.close(); refresh('rsvps'); }
+  return;
+ }
+ try { localStorage.setItem('rsName', name); } catch {}
+ const mine = S.rsvp.find(r => r.eid===rsEid && r.uid===S.uid);
+ const q = mine ? sb.from('rsvps').update({name, size}).eq('id', mine.id) : sb.from('rsvps').insert({event_id:ev.id, user_id:S.uid, name, size});
+ if (await guard(run(q))){ rsDlg.close(); refresh('rsvps'); }
+});
+
+/* requests: accept / decline / withdraw */
+$('#v-requests').addEventListener('click', async e => {
+ const b = e.target.closest('button'); if (!b) return;
+ const id = b.dataset.acc || b.dataset.dec || b.dataset.wd; if (!id) return;
+ b.disabled = true;
+ let ok;
+ if (b.dataset.acc) ok = await guard(run(sb.rpc('accept_request', {request_id:id})));
+ else ok = await guard(run(sb.from('requests').update({status:b.dataset.dec?'declined':'withdrawn', decided_at:new Date().toISOString()}).eq('id', id)));
+ if (!ok) b.disabled = false;
+ refresh('requests', 'assignments');
+});
+
+/* ---------- boot ---------- */
+S.year = today.getFullYear() + (today.getMonth() >= 9 ? 1 : 0);
+if (!sb) gate('config');
+else {
+ status('Loading…');
+ sb.auth.onAuthStateChange((ev) => { if (ev === 'SIGNED_IN' && !S.ready) setTimeout(() => start(), 0); if (ev === 'SIGNED_OUT') gate('signin'); });
+ start();
+ // A person waiting to be let in: notice when the admin approves them.
+ setInterval(() => { if (!S.ready && S.me && !S.me.approved) start(); }, 20000);
+}
