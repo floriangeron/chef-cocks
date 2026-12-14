@@ -109,6 +109,7 @@ th{font-size:14px;color:var(--mute);font-weight:500}
 .st-outdated{color:var(--mute);font-weight:600}
 .req.forme{box-shadow:0 0 0 2px var(--acc),var(--sh)}
 .month .mact button{min-height:38px;font-size:14px;padding:0 14px}
+.month .mact button.move{background:light-dark(#fbefc4,#3a3012);color:light-dark(#6b5200,#e8cf7a);border-color:transparent;font-weight:600}
 .month.open .list{gap:8px}
 /* dinners */
 .dinners{display:grid;gap:18px;align-items:start;grid-template-columns:repeat(auto-fill,minmax(min(100%,370px),1fr))}

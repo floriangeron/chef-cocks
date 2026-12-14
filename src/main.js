@@ -64,7 +64,7 @@ function canTake(m){
 }
 function monthAct(i){
  const me = myActive(); if (!me || monthOf(me) === i || (S.admin && S.editing)) return '';
- if (canTake(i)) return `<div class="row mact"><button class="acc" data-claim="${i}">${monthOf(me) !== null ? 'Move here' : 'Claim '+MONTHS[i]}</button></div>`;
+ if (canTake(i)) return `<div class="row mact"><button class="${monthOf(me) !== null ? 'move' : 'acc'}" data-claim="${i}">${monthOf(me) !== null ? 'Move here' : 'Claim '+MONTHS[i]}</button></div>`;
  return `<div class="row mact"><button data-ask="${i}">Ask for ${MONTHS[i]}</button></div>`;
 }
 const ms = t => t ? new Date(t).getTime() : 0;
