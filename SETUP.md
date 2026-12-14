@@ -44,7 +44,7 @@ Run the script once, on the empty project. (Running it a second time gives "alre
    - App name: `Chef cocks`; user support email: your address.
    - Audience: **External**.
    - Contact email: your address. Accept the policy and click **Create**.
-3. Go to **Audience** and click **Publish app** (status becomes *In production*). Otherwise only people you list as test users can sign in. The app only asks for name and email, so Google doesn't need to review it.
+3. Leave the app unpublished for now. Google only lets you publish once it knows your site's homepage and privacy policy address, and you get that address from Vercel in step 5. You publish in step 6.3.
 4. Go to **Clients** → **Create client**:
    - Application type: **Web application**, name `Chef cocks`.
    - **Authorized JavaScript origins**: leave empty for now (you add your Vercel address in step 6).
@@ -71,6 +71,15 @@ If you add or change an environment variable later, redeploy (**Deployments** �
    - **Redirect URLs** → **Add URL**: the same address followed by `/**`, for example `https://chef-cocks.vercel.app/**`. (If you also want to run the site on your own computer, add `http://localhost:5173/**` too.)
    - Save.
 2. Google Cloud → **Google Auth Platform** → **Clients** → `Chef cocks` → **Authorized JavaScript origins** → add your Vercel address (no slash at the end). Save.
+3. Google Cloud → **Google Auth Platform** → **Branding**, fill in and **Save**:
+   - **App name**: `Chef cocks`.
+   - **User support email**: your address.
+   - **Application home page**: your Vercel address, for example `https://chef-cocks.vercel.app`.
+   - **Application privacy policy link**: the same address followed by `/privacy`, for example `https://chef-cocks.vercel.app/privacy`. Open it in your browser first to check it shows the privacy policy.
+   - **Authorized domains**: if Google asks for one, add your site's domain without `https://`, for example `chef-cocks.vercel.app`.
+   - **Developer contact information**: your address.
+
+   Then go to **Audience** and click **Publish app** (status becomes *In production*). Otherwise only people you list as test users can sign in. The app only asks for name and email, so Google doesn't need to review it. If it still says something is missing, look for the field marked in red on **Branding**.
 
 ## 7. Sign in first, as the admin
 
