@@ -87,7 +87,6 @@ th{font-size:14px;color:var(--mute);font-weight:500}
 /* households */
 .hh{display:grid;gap:14px;grid-template-columns:repeat(auto-fill,minmax(min(100%,340px),1fr))}
 .hcard{background:var(--card);border-radius:var(--r);padding:18px;display:grid;gap:12px;box-shadow:var(--sh)}
-.hcard.off{opacity:.6}
 .hcard .sum span{display:block;color:var(--mute);font-size:15px}
 .hcard details{border-top:1px solid var(--line);padding-top:10px}
 .hcard summary{cursor:pointer;color:var(--wine);font-weight:500;min-height:32px;display:flex;align-items:center}

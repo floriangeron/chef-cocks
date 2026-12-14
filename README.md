@@ -38,7 +38,7 @@ The rules are enforced by the database (Postgres row-level security), not only b
 | Table | Key | Columns |
 | --- | --- | --- |
 | `profiles` | user id | `name`, `email` (from Google), `household_id` ("I belong to"), `approved`, `is_admin`, `allergies` (My profile) |
-| `households` | uuid | `name`, `hosts`, `address`, `active` (participates this year), `created_at` |
+| `households` | uuid | `name`, `hosts`, `address`, `active` (always true, no longer used by the site), `created_at` |
 | `assignments` | `year` + `household_id` | `month` (0–11) |
 | `requests` | uuid | `year`, `household_id`, `type` (`swap`/`move`), `target_household_id` or `target_month`, `from_month`, `to_month`, `note`, `created_by`, `status` (`pending`, `accepted`, `declined`, `withdrawn`, `outdated`), `created_at`, `decided_at`, `decided_by` |
 | `events` | uuid (one per `year` + `household_id`) | `date`, `time`, `seats`, `note` |

@@ -102,6 +102,7 @@ When a new feature needs a database change, it comes as a file in [`supabase/mig
 | --- | --- |
 | [`002_allergies.sql`](supabase/migrations/002_allergies.sql) | Allergies on My profile, dietary notes on RSVPs |
 | [`003_claim_months.sql`](supabase/migrations/003_claim_months.sql) | Households claim their own month; swaps are decided by the other household |
+| [`004_all_households_participate.sql`](supabase/migrations/004_all_households_participate.sql) | Every household participates (the "Participates" checkbox is gone). Only needed if a household was ever unticked |
 
 *Setting up a brand new database?* `setup.sql` already includes all migrations, so skip them.
 

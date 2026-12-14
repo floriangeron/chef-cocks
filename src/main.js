@@ -34,7 +34,7 @@ addEventListener('hashchange', route);
 
 /* ---------- helpers ---------- */
 const yearOf = () => S.year;
-const active = () => S.hh.filter(h => h.active !== false).sort((a,b) => (a.name||'').localeCompare(b.name||''));
+const active = () => [...S.hh].sort((a,b) => (a.name||'').localeCompare(b.name||''));
 const hName = id => { const h = S.hh.find(x => x.id === id); return h ? (h.name || 'Unnamed household') : 'Removed household'; };
 const monthOf = hid => { const a = S.assign[yearOf()+'_'+hid]; return a && Number.isInteger(a.month) ? a.month : null; };
 const myHid = () => S.uid ? S.members[S.uid] || '' : '';
@@ -104,7 +104,7 @@ function chip(h){
 }
 function renderNext(){
  const t = today.getFullYear()+'-'+String(today.getMonth()+1).padStart(2,'0')+'-'+String(today.getDate()).padStart(2,'0');
- const all = Object.entries(S.ev).filter(([k,e]) => e && e.date && e.date >= t && S.hh.some(h => h.id===e.hid && h.active!==false)).sort((a,b) => (a[1].date+(a[1].time||'')).localeCompare(b[1].date+(b[1].time||'')));
+ const all = Object.entries(S.ev).filter(([k,e]) => e && e.date && e.date >= t && S.hh.some(h => h.id===e.hid)).sort((a,b) => (a[1].date+(a[1].time||'')).localeCompare(b[1].date+(b[1].time||'')));
  const box = $('#next');
  if (!all.length){ box.innerHTML = ''; return; }
  const [eid, e] = all[0]; const h = S.hh.find(x => x.id===e.hid); const L = lists(eid); const pct = L.cap ? Math.min(100, L.used/L.cap*100) : 100;
@@ -141,11 +141,11 @@ function renderCal(){
 function renderHh(){
  const box = $('#hhList');
  const ae = document.activeElement;
- if (box.contains(ae) && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName) && ae.type !== 'checkbox'){ box.dataset.stale = '1'; }
+ if (box.contains(ae) && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName)){ box.dataset.stale = '1'; }
  else {
   delete box.dataset.stale;
   const hs = [...S.hh].sort((a,b) => (a.created||0)-(b.created||0));
-  box.innerHTML = hs.map(h => `<div class="hcard${h.active===false?' off':''}" data-id="${esc(h.id)}">
+  box.innerHTML = hs.map(h => `<div class="hcard" data-id="${esc(h.id)}">
   <div class="hh-top"><span class="av">${ini(h.name)}</span><div><b>${esc(h.name||'New household')}</b><div class="hint" style="margin:0">${monthOf(h.id)!==null?'Hosts in '+MONTHS[monthOf(h.id)]+' '+yearOf():'No month yet'}</div></div></div>
   <div class="sum">${h.hosts?`<span>${esc(h.hosts)}</span>`:''}${h.address?`<span>${esc(h.address)}</span>`:''}</div>
   <details${S.openHh.has(h.id)||!h.name?' open':''}><summary>Edit details</summary><div class="fields">
@@ -153,8 +153,7 @@ function renderHh(){
   <label>Hosts<input data-f="hosts" value="${esc(h.hosts)}" placeholder="e.g. Anna & Tom" maxlength="200"></label>
   <label>Address<input data-f="address" value="${esc(h.address)}" placeholder="Street, city" maxlength="200"></label>
   </div></details>
-  <div class="tools"><label class="check"><input type="checkbox" data-f="active"${h.active!==false?' checked':''}> Participates</label>
-  <button class="ghost" data-del="${esc(h.id)}">Remove</button></div>
+  <div class="tools"><button class="ghost" data-del="${esc(h.id)}">Remove</button></div>
   <p class="hint" style="margin:0">${(() => { const m = Object.keys(S.members).filter(u => S.members[u]===h.id); return m.length ? 'Members in the app: '+m.map(u => esc(u===S.uid ? 'you' : (S.names[u]||'someone'))).join(', ') : 'No one has joined this household in the app yet.'; })()}</p></div>`).join('') || '<div class="empty">No households yet. Add the first one.</div>';
  }
  renderPeople();
@@ -302,7 +301,7 @@ const LOAD = {
  },
  async households(){
   const rows = await run(sb.from('households').select('*'));
-  S.hh = rows.map(h => ({id:h.id, name:h.name, hosts:h.hosts, address:h.address, active:h.active, created:ms(h.created_at)}));
+  S.hh = rows.map(h => ({id:h.id, name:h.name, hosts:h.hosts, address:h.address, created:ms(h.created_at)}));
  },
  async assignments(){
   const rows = await run(sb.from('assignments').select('year,household_id,month'));
@@ -401,16 +400,20 @@ $('#spread').addEventListener('click', async () => {
  refresh('assignments');
 });
 $('#addHh').addEventListener('click', async () => {
- const row = await guard(run(sb.from('households').insert({name:'', hosts:'', address:'', active:true}).select('id').single()));
+ const row = await guard(run(sb.from('households').insert({name:'', hosts:'', address:''}).select('id').single()));
  if (row && row.id){
   await refresh('households');
-  const i = document.querySelector(`.hcard[data-id="${row.id}"] input`); i && i.focus();
+  const card = document.querySelector(`.hcard[data-id="${row.id}"]`);
+  if (card){
+   card.scrollIntoView({behavior:'smooth', block:'center'});
+   const i = card.querySelector('input'); i && i.focus({preventScroll:true});
+  }
  }
 });
 const hhBox = $('#hhList');
 hhBox.addEventListener('change', async e => {
  const f = e.target.dataset.f; const card = e.target.closest('.hcard'); if (!f || !card) return;
- const val = f==='active' ? e.target.checked : e.target.value.trim().slice(0,200);
+ const val = e.target.value.trim().slice(0,200);
  const h = S.hh.find(x => x.id === card.dataset.id); if (h && h[f] === val) return;
  if (await guard(run(sb.from('households').update({[f]:val}).eq('id', card.dataset.id)))) refresh('households');
 });
@@ -419,7 +422,7 @@ hhBox.addEventListener('focusout', () => setTimeout(() => { if (hhBox.dataset.st
 hhBox.addEventListener('click', async e => {
  const b = e.target.closest('[data-del]'); if (!b) return;
  const hid = b.dataset.del;
- if (!await ask('Remove '+hName(hid)+'?', 'This deletes the household, its months, planned dinners and their RSVPs. If they only skip this year, untick “Participates” instead.', 'Remove household')) return;
+ if (!await ask('Remove '+hName(hid)+'?', 'This deletes the household, its months, planned dinners and their RSVPs.', 'Remove household')) return;
  if (await guard(run(sb.from('households').delete().eq('id', hid)))) refresh(...TABLES);
 });
 $('#people').addEventListener('click', async e => {
