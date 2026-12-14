@@ -90,7 +90,7 @@ If you add or change an environment variable later, redeploy (**Deployments** �
 3. Send your friends the link. When someone signs in, they appear under **Households** → **People** → *Waiting to be let in*. Click **Let in**; their page opens by itself within a few seconds.
 4. Each person picks their household under **My profile** → **I belong to**.
 
-That's it. The rest works as before: assign months with **Fill empty months** / **Edit months**, approve requests on **Requests**, and hosts announce their dinner from the calendar.
+That's it. The rest works as before: households claim their own month on the calendar (you can still set months with **Fill empty months** / **Edit months**), move and swap requests show up on **Requests**, and hosts announce their dinner from the calendar.
 
 ---
 
@@ -101,6 +101,7 @@ When a new feature needs a database change, it comes as a file in [`supabase/mig
 | File | Adds |
 | --- | --- |
 | [`002_allergies.sql`](supabase/migrations/002_allergies.sql) | Allergies on My profile, dietary notes on RSVPs |
+| [`003_claim_months.sql`](supabase/migrations/003_claim_months.sql) | Households claim their own month; swaps are decided by the other household |
 
 *Setting up a brand new database?* `setup.sql` already includes all migrations, so skip them.
 
