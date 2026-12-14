@@ -94,6 +94,16 @@ That's it. The rest works as before: assign months with **Fill empty months** / 
 
 ---
 
+## Updating the database later
+
+When a new feature needs a database change, it comes as a file in [`supabase/migrations/`](supabase/migrations). Run each one once, in order, in Supabase → **SQL Editor** → **New query** → paste the whole file → **Run**. They only add things and keep your data, and running one twice does no harm. Run the migration **before** the new site version goes live on Vercel, or the site can't load its data until you do.
+
+| File | Adds |
+| --- | --- |
+| [`002_allergies.sql`](supabase/migrations/002_allergies.sql) | Allergies on My profile, dietary notes on RSVPs |
+
+*Setting up a brand new database?* `setup.sql` already includes all migrations, so skip them.
+
 ## Good to know
 
 - **Someone else became admin by accident** (they signed in before you): in Supabase → **SQL Editor**, run

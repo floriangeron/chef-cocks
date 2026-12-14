@@ -181,3 +181,38 @@ body.gated header{padding-bottom:28px}
 .gate:empty{display:none}
 .foot{padding:8px 20px 32px;text-align:center;font-size:14px}
 .foot a{color:var(--mute)}
+/* my profile */
+.profile{background:var(--card);border-radius:var(--r);padding:20px;display:grid;gap:14px;max-width:560px;box-shadow:var(--sh)}
+.profile .status{margin:0}
+/* links that look like buttons */
+a.btn{min-height:44px;padding:0 18px;border-radius:999px;border:1px solid var(--line);background:var(--card);color:inherit;text-decoration:none;font-weight:500;display:inline-flex;align-items:center;justify-content:center}
+a.btn.pri{background:var(--wine);color:var(--wine-ink);border-color:transparent}
+.back{color:var(--wine);font-weight:500}
+:root[data-theme=dark] .back{color:var(--acc)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]) .back{color:var(--acc)}}
+/* host's dinner management */
+.host-banner{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;margin-bottom:18px}
+.manage-card{margin-bottom:18px}
+.diets{background:light-dark(#fff3cc,#3a2f08);border-radius:12px;padding:12px 14px}
+.diets ul{margin:0;padding-left:18px;display:grid;gap:6px;list-style:disc}
+.din .diets li{display:list-item;min-height:0}
+.din .diets li::before{content:none}
+.tbl{overflow-x:auto}
+table.guests{width:100%;border-collapse:collapse;font-size:15px}
+table.guests th{text-align:left;font-size:13px;color:var(--mute);font-weight:500;padding:6px 8px;border-bottom:1px solid var(--line)}
+table.guests td{padding:8px;border-bottom:1px solid var(--line);vertical-align:top}
+table.guests td.n{color:var(--mute);width:28px}
+table.guests tr.wait td{color:var(--mute)}
+.alg{font-weight:600;color:var(--bad)}
+@media(max-width:699px){
+ nav{grid-template-columns:repeat(5,1fr)}
+ table.guests thead{display:none}
+ table.guests tr{display:grid;grid-template-columns:28px 1fr auto;column-gap:8px;padding:10px 0;border-bottom:1px solid var(--line)}
+ table.guests td{border:0;padding:2px 0}
+ table.guests td.n{grid-row:span 3}
+ table.guests td:nth-child(3),table.guests td:nth-child(4){grid-column:2/4}
+ table.guests td:nth-child(3):not(:has(.alg))::before{content:"Allergies: ";color:var(--mute)}
+ table.guests td:nth-child(3):has(.alg)::before{content:"Allergies: ";font-weight:400;color:var(--mute)}
+ table.guests td:nth-child(4)::before{content:"Notes: ";color:var(--mute)}
+ table.guests td:last-child{grid-column:3;grid-row:1}
+}

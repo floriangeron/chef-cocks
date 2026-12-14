@@ -9,7 +9,7 @@ Each household in the group hosts one dinner a year. The app shows a twelve-mont
 ## How it is built
 
 - A static site built with [Vite](https://vite.dev) (`index.html`, `src/main.js`, `src/style.css`), hosted on Vercel.
-- [Supabase](https://supabase.com) for the database, Google login and live updates. The whole database (tables, security rules, admin functions) is in [`supabase/setup.sql`](supabase/setup.sql).
+- [Supabase](https://supabase.com) for the database, Google login and live updates. The whole database (tables, security rules, admin functions) is in [`supabase/setup.sql`](supabase/setup.sql). Changes to a database that already exists are in [`supabase/migrations/`](supabase/migrations).
 - Two settings, both safe to publish: `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` (see `.env.example`).
 
 ```bash
@@ -28,17 +28,18 @@ The rules are enforced by the database (Postgres row-level security), not only b
 - You can only ask for changes for your own household, and withdraw your own requests.
 - Only members of a household ("I belong to") can announce, edit or cancel its dinner, add guests and remove people from its list.
 - You can only create, change or cancel your own RSVP. The database stamps the sign-up time, so nobody can jump the queue.
+- You can only edit your own profile (name and allergies). The site shows allergies and RSVP dietary notes only to the hosting household, on its "Manage your dinner" page. The database does not hide them from other members: the group agreed that's fine.
 
 ## Data model
 
 | Table | Key | Columns |
 | --- | --- | --- |
-| `profiles` | user id | `name`, `email` (from Google), `household_id` ("I belong to"), `approved`, `is_admin` |
+| `profiles` | user id | `name`, `email` (from Google), `household_id` ("I belong to"), `approved`, `is_admin`, `allergies` (My profile) |
 | `households` | uuid | `name`, `hosts`, `address`, `active` (participates this year), `created_at` |
 | `assignments` | `year` + `household_id` | `month` (0–11) |
 | `requests` | uuid | `year`, `household_id`, `type` (`swap`/`move`), `target_household_id` or `target_month`, `from_month`, `to_month`, `note`, `created_by`, `status` (`pending`, `accepted`, `declined`, `withdrawn`), `created_at`, `decided_at` |
 | `events` | uuid (one per `year` + `household_id`) | `date`, `time`, `seats`, `note` |
-| `rsvps` | uuid | `event_id`, `user_id` (empty for a guest the host added), `added_by`, `name`, `size` (1–6), `created_at` |
+| `rsvps` | uuid | `event_id`, `user_id` (empty for a guest the host added), `added_by`, `name`, `size` (1–6), `diet_notes`, `created_at` |
 
 Seats fill strictly in RSVP order; everyone after the first party that doesn't fit goes on the waiting list. Removing a household also removes its months, requests, dinners and their RSVPs.
 
