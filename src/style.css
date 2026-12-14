@@ -179,3 +179,5 @@ body.gated header{padding-bottom:28px}
 .person .meta{font-size:14px;color:var(--mute)}
 .acct{margin-top:40px;display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;color:var(--mute);font-size:15px;border-top:1px solid var(--line);padding-top:18px}
 .gate:empty{display:none}
+.foot{padding:8px 20px 32px;text-align:center;font-size:14px}
+.foot a{color:var(--mute)}
