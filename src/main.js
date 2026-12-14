@@ -51,6 +51,22 @@ function lists(eid){
  return {going, wait, used, cap};
 }
 const canHost = hid => !!S.uid && !!hid && hid === myHid();
+/* Month claiming. Same rule as claim_month in the database: you can take a month
+   yourself if no other household hosts in it, or if every month would still have
+   a dinner afterwards. Otherwise you send a move or swap request. */
+const myActive = () => { const h = myHid(); return h && active().some(x => x.id === h) ? h : ''; };
+const inMonth = m => active().filter(h => monthOf(h.id) === m);
+function canTake(m){
+ const me = myActive(); if (!me) return false;
+ const others = active().filter(h => h.id !== me);
+ if (!others.some(h => monthOf(h.id) === m)) return true;
+ return new Set(others.map(h => monthOf(h.id)).filter(x => x !== null)).size === 12;
+}
+function monthAct(i){
+ const me = myActive(); if (!me || monthOf(me) === i || (S.admin && S.editing)) return '';
+ if (canTake(i)) return `<div class="row mact"><button class="acc" data-claim="${i}">${monthOf(me) !== null ? 'Move here' : 'Claim '+MONTHS[i]}</button></div>`;
+ return `<div class="row mact"><button data-ask="${i}">Ask for ${MONTHS[i]}</button></div>`;
+}
 const ms = t => t ? new Date(t).getTime() : 0;
 
 /* Run a Supabase call; throw its error so guard() can show it. */
@@ -78,8 +94,9 @@ function chip(h){
  const pend = S.req.some(r => r.status==='pending' && r.year===yearOf() && r.hid===h.id);
  const e = evOf(h.id); const hasM = monthOf(h.id) !== null;
  const b = [];
- if (hasM && canHost(h.id)) b.push(`<button data-ev="${esc(h.id)}">${e?'Edit dinner':'Set date &amp; time'}</button>`);
- if (mine && hasM) b.push(pend ? '<span class="tag2">Request pending</span>' : `<button data-req="${esc(h.id)}">Request a change</button>`);
+ if (canHost(h.id)) b.push(`<button data-ev="${esc(h.id)}">${e?'Edit dinner':'Set date &amp; time'}</button>`);
+ if (mine && pend) b.push('<span class="tag2">Request pending</span>');
+ if (mine && hasM && !e) b.push(`<button class="ghost" data-release="1">Give up month</button>`);
  if (e && !mine) b.push(`<button data-go="${esc(h.id)}">RSVP</button>`);
  let when = '';
  if (e){ const L = lists(yearOf()+'_'+h.id); when = `<span class="when">${esc(fmtWhen(e))} · ${L.used}/${L.cap} seats${L.wait.length?' · '+L.wait.length+' waiting':''}</span>`; }
@@ -104,11 +121,13 @@ function renderCal(){
  $('#months').innerHTML = MONTHS.map((m,i) => {
   const here = hs.filter(h => monthOf(h.id)===i);
   const now = y===today.getFullYear() && i===today.getMonth();
-  if (!here.length) return `<div class="month open${now?' now':''}"><div class="mn">${MS[i]}</div><div class="empty">No dinner planned</div></div>`;
-  return `<div class="month${now?' now':''}"><div class="mn">${MS[i]}<small>${here.length>1?here.length+' dinners':''}</small></div><div class="list">${here.map(chip).join('')}</div></div>`;
+  if (!here.length) return `<div class="month open${now?' now':''}"><div class="mn">${MS[i]}</div><div class="list"><div class="empty">No dinner planned</div>${monthAct(i)}</div></div>`;
+  return `<div class="month${now?' now':''}"><div class="mn">${MS[i]}<small>${here.length>1?here.length+' dinners':''}</small></div><div class="list">${here.map(chip).join('')}${monthAct(i)}</div></div>`;
  }).join('');
  renderNext();
  const un = hs.filter(h => monthOf(h.id)===null);
+ const me = myActive();
+ $('#claimHint').hidden = !me || monthOf(me) !== null;
  $('#unassignedBox').hidden = !un.length;
  $('#unassigned').innerHTML = un.map(chip).join('');
  $('#adminTools').hidden = !S.admin;
@@ -156,19 +175,25 @@ function renderPeople(){
 }
 function reqText(r){
  const who = esc(hName(r.hid));
- if (r.type==='swap') return `<b>${who}</b> wants to swap with <b>${esc(hName(r.target))}</b>` + (r.fromMonth!=null && r.toMonth!=null ? ` (${MONTHS[r.fromMonth]} ↔ ${MONTHS[r.toMonth]})` : '');
- return `<b>${who}</b> wants to move` + (r.fromMonth!=null ? ` from ${MONTHS[r.fromMonth]}` : '') + ` to <b>${MONTHS[r.target]||'?'}</b>`;
+ if (r.type==='swap') return `<b>${who}</b> asks <b>${esc(hName(r.target))}</b> to swap months` + (r.fromMonth!=null && r.toMonth!=null ? ` (${MONTHS[r.fromMonth]} ↔ ${MONTHS[r.toMonth]})` : '');
+ return `<b>${who}</b> asks to move` + (r.fromMonth!=null ? ` from ${MONTHS[r.fromMonth]}` : '') + ` to <b>${MONTHS[r.target]||'?'}</b>`;
 }
+/* Who decides: the admin decides moves; the other household decides swaps (the admin can too). */
+const canDecide = r => r.status==='pending' && (S.admin || (r.type==='swap' && !!myHid() && r.target===myHid()));
 function renderReq(){
  const y = yearOf(); const rs = S.req.filter(r => r.year===y).sort((a,b) => (b.at||0)-(a.at||0));
- const pend = rs.filter(r => r.status==='pending'), done = rs.filter(r => r.status!=='pending');
- const n = $('#reqN'); n.hidden = !pend.length; n.textContent = pend.length;
+ const pend = rs.filter(r => r.status==='pending').sort((a,b) => canDecide(b)-canDecide(a)), done = rs.filter(r => r.status!=='pending');
+ const forMe = pend.filter(canDecide).length;
+ const n = $('#reqN'); n.hidden = !forMe; n.textContent = forMe;
  $('#reqPending').innerHTML = pend.map(r => {
-  const mine = r.by === S.uid;
-  const btns = (S.admin ? `<button class="pri" data-acc="${esc(r.id)}">Accept</button><button data-dec="${esc(r.id)}">Decline</button>` : '') + (mine && !S.admin ? `<button data-wd="${esc(r.id)}">Withdraw</button>` : '');
-  return `<div class="req"><div><p>${reqText(r)}</p>${r.note?`<p class="note">“${esc(r.note)}”</p>`:''}<p class="meta">Sent ${new Date(r.at).toLocaleDateString()}${r.by&&S.names[r.by]?' by '+esc(S.names[r.by]):''}</p></div><div class="row">${btns||'<span class="meta">Waiting for the admin</span>'}</div></div>`;
+  const mine = r.by === S.uid; const dec = canDecide(r);
+  const btns = (dec ? `<button class="pri" data-acc="${esc(r.id)}">Accept</button><button data-dec="${esc(r.id)}">Decline</button>` : '') + (mine && !dec ? `<button data-wd="${esc(r.id)}">Withdraw</button>` : '');
+  const wait = r.type==='swap' ? 'Waiting for '+esc(hName(r.target)) : 'Waiting for the admin';
+  const ask = dec && r.type==='swap' && r.target===myHid() ? '<p class="ask">Your household is asked</p>' : '';
+  return `<div class="req${dec?' forme':''}"><div>${ask}<p>${reqText(r)}</p>${r.note?`<p class="note">“${esc(r.note)}”</p>`:''}<p class="meta">Sent ${new Date(r.at).toLocaleDateString()}${r.by&&S.names[r.by]?' by '+esc(S.names[r.by]):''}${dec?' · '+wait:''}</p></div><div class="row">${btns}${dec?'':`<span class="meta">${wait}</span>`}</div></div>`;
  }).join('') || '<div class="empty">No open requests.</div>';
- $('#reqDone').innerHTML = done.slice(0,30).map(r => `<div class="req"><div><p>${reqText(r)}</p><p class="meta">${new Date(r.at).toLocaleDateString()}</p></div><span class="st-${esc(r.status)}">${esc(r.status[0].toUpperCase()+r.status.slice(1))}</span></div>`).join('') || '<div class="empty">Nothing yet.</div>';
+ const why = r => r.status==='outdated' ? 'One of the months changed before anyone answered.' : (r.decidedBy && S.names[r.decidedBy] && r.status!=='withdrawn' ? esc(r.status[0].toUpperCase()+r.status.slice(1))+' by '+esc(S.names[r.decidedBy]) : '');
+ $('#reqDone').innerHTML = done.slice(0,30).map(r => `<div class="req"><div><p>${reqText(r)}</p><p class="meta">${new Date(r.at).toLocaleDateString()}${why(r)?' · '+why(r):''}</p></div><span class="st-${esc(r.status)}">${esc(r.status[0].toUpperCase()+r.status.slice(1))}</span></div>`).join('') || '<div class="empty">Nothing yet.</div>';
 }
 function renderDin(){
  const y = yearOf(); $('#dinTitle').textContent = 'Dinners in '+y;
@@ -211,7 +236,7 @@ function renderManage(){
  if (!hs.length){ box.innerHTML = '<div class="empty">Choose your household under “I belong to” on <a href="#profile">My profile</a>. Only members of the hosting household can manage its dinner.</div>'; return; }
  box.innerHTML = hs.map(h => {
   const e = evOf(h.id); const eid = y+'_'+h.id;
-  if (!e) return `<div class="din"><div class="bd"><h3>${esc(h.name||'Unnamed household')}</h3><p class="empty" style="margin:0">${monthOf(h.id)!==null ? 'You haven’t announced your dinner in '+y+' yet.' : 'Your household has no month in '+y+' yet.'}</p>${monthOf(h.id)!==null?`<div class="row"><button class="pri" data-ev="${esc(h.id)}">Set date &amp; time</button></div>`:''}</div></div>`;
+  if (!e) return `<div class="din"><div class="bd"><h3>${esc(h.name||'Unnamed household')}</h3><p class="empty" style="margin:0">${monthOf(h.id)!==null ? 'You haven’t announced your dinner in '+y+' yet.' : 'Your household has no month in '+y+' yet. Claim a free month on the calendar, or set your dinner date and its month is claimed for you.'}</p><div class="row"><button class="pri" data-ev="${esc(h.id)}">Set date &amp; time</button></div></div></div>`;
   const L = lists(eid);
   const allergy = r => r.uid ? (S.allergies[r.uid] || '') : '';
   const all = [...L.going, ...L.wait];
@@ -285,7 +310,7 @@ const LOAD = {
  },
  async requests(){
   const rows = await run(sb.from('requests').select('*'));
-  S.req = rows.map(r => ({id:r.id, year:r.year, hid:r.household_id, type:r.type, target:r.type==='swap'?r.target_household_id:r.target_month, fromMonth:r.from_month, toMonth:r.to_month, note:r.note, by:r.created_by, status:r.status, at:ms(r.created_at)}));
+  S.req = rows.map(r => ({id:r.id, year:r.year, hid:r.household_id, type:r.type, target:r.type==='swap'?r.target_household_id:r.target_month, fromMonth:r.from_month, toMonth:r.to_month, note:r.note, by:r.created_by, status:r.status, decidedBy:r.decided_by, at:ms(r.created_at)}));
  },
  async events(){
   const rows = await run(sb.from('events').select('*'));
@@ -417,27 +442,48 @@ $('#askForm').addEventListener('submit', e => { e.preventDefault(); askDone(true
 $('#askNo').addEventListener('click', () => askDone(false));
 askDlg.addEventListener('close', () => { if (askRes){ const r = askRes; askRes = null; r(false); } });
 
-/* request dialog */
-const dlg = $('#dlg'); let reqHid = null;
-function kindUI(){ const k = document.querySelector('input[name=kind]:checked').value; $('#swapL').hidden = k!=='swap'; $('#moveL').hidden = k!=='move'; }
+/* claim, move, give up, and the request dialog */
+$('#v-calendar').addEventListener('click', async e => {
+ const c = e.target.closest('[data-claim]'), r = e.target.closest('[data-release]'), a = e.target.closest('[data-ask]');
+ const me = myActive(); if (!me || !(c || r || a)) return;
+ const y = yearOf(); const cur = monthOf(me);
+ if (c){
+  const m = +c.dataset.claim;
+  if (cur !== null && !await ask('Move to '+MONTHS[m]+'?', hName(me)+' hosts in '+MONTHS[cur]+' now. That month becomes free for others to claim.', 'Move to '+MONTHS[m])) return;
+  c.disabled = true;
+  if (await guard(run(sb.rpc('claim_month', {y, m})))) status(''); else c.disabled = false;
+  refresh('assignments', 'requests');
+ } else if (r){
+  if (!await ask('Give up '+MONTHS[cur]+'?', 'Your household no longer hosts in '+MONTHS[cur]+' '+y+'. Others can claim it, and you can claim a free month later.', 'Give up month')) return;
+  r.disabled = true;
+  if (!await guard(run(sb.rpc('release_month', {y})))) r.disabled = false;
+  refresh('assignments', 'requests');
+ } else openReq(+a.dataset.ask);
+});
+const dlg = $('#dlg'); let reqMonth = null;
+function kindUI(){ const k = document.querySelector('input[name=kind]:checked').value; $('#swapL').hidden = k!=='swap'; $('#moveHint').hidden = k!=='move'; }
 for (const r of document.querySelectorAll('input[name=kind]')) r.addEventListener('change', kindUI);
-$('#v-calendar').addEventListener('click', e => {
- const b = e.target.closest('[data-req]'); if (!b) return;
- reqHid = b.dataset.req; const cur = monthOf(reqHid);
- $('#reqFor').textContent = hName(reqHid)+' currently hosts in '+(cur!==null ? MONTHS[cur] : 'no month yet')+'.';
- const others = active().filter(h => h.id!==reqHid && monthOf(h.id)!==null && monthOf(h.id)!==cur);
- $('#swapWith').innerHTML = others.map(h => `<option value="${esc(h.id)}">${esc(h.name||'Unnamed')} (${MONTHS[monthOf(h.id)]})</option>`).join('') || '<option value="">No one to swap with</option>';
- $('#moveTo').innerHTML = MONTHS.map((m,i) => i===cur ? '' : `<option value="${i}">${m}</option>`).join('');
+function openReq(m){
+ const me = myActive(); if (!me) return;
+ reqMonth = m; const cur = monthOf(me);
+ const here = inMonth(m).filter(h => h.id !== me);
+ $('#reqT').textContent = 'Ask for '+MONTHS[m];
+ $('#reqFor').textContent = MONTHS[m]+' is taken by '+here.map(h => h.name||'Unnamed household').join(' and ')+'. '+(cur!==null ? hName(me)+' hosts in '+MONTHS[cur]+' now.' : hName(me)+' has no month yet.');
+ $('#moveHint').textContent = 'You host in '+MONTHS[m]+' too, alongside them'+(cur!==null ? ', and '+MONTHS[cur]+' becomes free' : '')+'. The admin decides.';
+ const canSwap = cur !== null && here.length > 0;
+ $('#swapOpt').hidden = !canSwap;
+ $('#swapWith').innerHTML = here.map(h => `<option value="${esc(h.id)}">${esc(h.name||'Unnamed')} (you get ${MONTHS[m]}, they get ${MONTHS[cur]})</option>`).join('');
+ document.querySelector('input[name=kind][value=move]').checked = true;
  $('#reqNote').value = ''; kindUI();
  try { dlg.showModal(); } catch { dlg.setAttribute('open',''); }
-});
+}
 $('#dlgCancel').addEventListener('click', () => dlg.close());
 $('#reqForm').addEventListener('submit', async e => {
- e.preventDefault(); if (!reqHid) return;
+ e.preventDefault(); const me = myActive(); if (!me || reqMonth === null) return;
  const k = document.querySelector('input[name=kind]:checked').value;
- const target = k==='swap' ? $('#swapWith').value : +$('#moveTo').value;
+ const target = k==='swap' ? $('#swapWith').value : reqMonth;
  if (k==='swap' && !target) return;
- const data = {year:yearOf(), household_id:reqHid, type:k, target_household_id:k==='swap'?target:null, target_month:k==='move'?target:null, from_month:monthOf(reqHid), to_month:k==='swap'?monthOf(target):target, note:$('#reqNote').value.trim().slice(0,300)};
+ const data = {year:yearOf(), household_id:me, type:k, target_household_id:k==='swap'?target:null, target_month:k==='move'?target:null, from_month:monthOf(me), to_month:k==='swap'?monthOf(target):target, note:$('#reqNote').value.trim().slice(0,300)};
  if (await guard(run(sb.from('requests').insert(data)))){ dlg.close(); location.hash = 'requests'; refresh('requests'); }
 });
 
@@ -446,7 +492,7 @@ const evDlg = $('#evDlg'); let evHid = null;
 const pad = n => String(n).padStart(2,'0');
 function openEv(hid){
  evHid = hid; const y = yearOf(); const m = monthOf(hid); const e = evOf(hid);
- $('#evFor').textContent = hName(hid)+(m!==null ? ' hosts in '+MONTHS[m]+' '+y+'.' : '.');
+ $('#evFor').textContent = hName(hid)+(m!==null ? ' hosts in '+MONTHS[m]+' '+y+'.' : ' has no month yet. Pick a date in a free month and that month is claimed for you.');
  const d = $('#evDate');
  if (m !== null){ d.min = `${y}-${pad(m+1)}-01`; d.max = `${y}-${pad(m+1)}-${pad(new Date(y,m+1,0).getDate())}`; } else { d.min = `${y}-01-01`; d.max = `${y}-12-31`; }
  d.value = e ? e.date : ''; $('#evTime').value = e && e.time || '19:00'; $('#evCap').value = e ? e.cap : 8; $('#evNote').value = e && e.note || '';
@@ -464,6 +510,12 @@ $('#evForm').addEventListener('submit', async e => {
  const data = {date:$('#evDate').value, time:$('#evTime').value.slice(0,5), seats:cap, note:$('#evNote').value.trim().slice(0,400)};
  if (!data.date) return;
  const prev = evOf(evHid);
+ if (monthOf(evHid) === null){
+  const m = +data.date.slice(5,7) - 1;
+  if (+data.date.slice(0,4) !== y){ status('Pick a date in '+y+'.'); return; }
+  if (!await guard(run(sb.rpc('claim_month', {y, m})))) return;
+  await refresh('assignments');
+ }
  const q = prev ? sb.from('events').update(data).eq('id', prev.id) : sb.from('events').insert({...data, year:y, household_id:evHid});
  if (await guard(run(q))){ evDlg.close(); location.hash = 'dinners'; refresh('events'); }
 });

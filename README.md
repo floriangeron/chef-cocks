@@ -2,7 +2,7 @@
 
 Web application for managing our chef cock dinner parties.
 
-Each household in the group hosts one dinner a year. The app shows a twelve-month calendar of who hosts when, lets households ask the admin to swap or move their month, and lets everyone RSVP to announced dinners (limited seats, first come first served, then a waiting list). People sign in with their Google account.
+Each household in the group hosts one dinner a year. The app shows a twelve-month calendar of who hosts when, lets households claim a free month themselves (or ask to move into a taken month, or swap with another household), and lets everyone RSVP to announced dinners (limited seats, first come first served, then a waiting list). People sign in with their Google account.
 
 **To set it up, follow [SETUP.md](SETUP.md).**
 
@@ -24,7 +24,10 @@ The rules are enforced by the database (Postgres row-level security), not only b
 
 - The first person to sign in becomes the admin. Everyone else waits until the admin lets them in (Households → People).
 - Everyone who is let in can see everything and add, edit or remove households.
-- Only the admin assigns months and accepts or declines swap/move requests. Accepting applies the change in one step (`accept_request`).
+- A household claims a free month itself (`claim_month`), moves to a free month the same way, and can give its month up (`release_month`) until its dinner is announced. Once every month has a dinner, any month can be taken without asking.
+- A month that is taken while other months are still free needs a request: a **move** (the admin accepts or declines) or a **swap** (any member of the other household accepts or declines; the admin can too). Accepting applies the change in one step (`accept_request`).
+- When a household's month changes, its open requests become `outdated`. A month change that would put an announced dinner outside its month is refused.
+- The admin can still set any month directly (Edit months / Fill empty months).
 - You can only ask for changes for your own household, and withdraw your own requests.
 - Only members of a household ("I belong to", on My profile) can announce, edit or cancel its dinner, add guests and remove people from its list.
 - You can only create, change or cancel your own RSVP. The database stamps the sign-up time, so nobody can jump the queue.
@@ -37,7 +40,7 @@ The rules are enforced by the database (Postgres row-level security), not only b
 | `profiles` | user id | `name`, `email` (from Google), `household_id` ("I belong to"), `approved`, `is_admin`, `allergies` (My profile) |
 | `households` | uuid | `name`, `hosts`, `address`, `active` (participates this year), `created_at` |
 | `assignments` | `year` + `household_id` | `month` (0–11) |
-| `requests` | uuid | `year`, `household_id`, `type` (`swap`/`move`), `target_household_id` or `target_month`, `from_month`, `to_month`, `note`, `created_by`, `status` (`pending`, `accepted`, `declined`, `withdrawn`), `created_at`, `decided_at` |
+| `requests` | uuid | `year`, `household_id`, `type` (`swap`/`move`), `target_household_id` or `target_month`, `from_month`, `to_month`, `note`, `created_by`, `status` (`pending`, `accepted`, `declined`, `withdrawn`, `outdated`), `created_at`, `decided_at`, `decided_by` |
 | `events` | uuid (one per `year` + `household_id`) | `date`, `time`, `seats`, `note` |
 | `rsvps` | uuid | `event_id`, `user_id` (empty for a guest the host added), `added_by`, `name`, `size` (1–6), `diet_notes`, `created_at` |
 

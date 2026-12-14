@@ -104,7 +104,12 @@ th{font-size:14px;color:var(--mute);font-weight:500}
 .req p{margin:0}
 .req .meta{font-size:14px;color:var(--mute)}
 .req .note{font-style:italic}
+.req .ask{font-size:13px;font-weight:600;color:var(--wine)}
 .st-accepted{color:var(--ok);font-weight:600}.st-declined,.st-withdrawn{color:var(--bad);font-weight:600}
+.st-outdated{color:var(--mute);font-weight:600}
+.req.forme{box-shadow:0 0 0 2px var(--acc),var(--sh)}
+.month .mact button{min-height:38px;font-size:14px;padding:0 14px}
+.month.open .list{gap:8px}
 /* dinners */
 .dinners{display:grid;gap:18px;align-items:start;grid-template-columns:repeat(auto-fill,minmax(min(100%,370px),1fr))}
 .din{background:var(--card);border-radius:22px;overflow:hidden;display:flex;flex-direction:column;box-shadow:var(--sh)}
