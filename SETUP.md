@@ -88,7 +88,7 @@ If you add or change an environment variable later, redeploy (**Deployments** �
 1. Open your site and click **Continue with Google**. You should see the calendar with the yellow **Admin** badge.
 2. Go to **Households** and add the households (or let your friends do it once they're in).
 3. Send your friends the link. When someone signs in, they appear under **Households** → **People** → *Waiting to be let in*. Click **Let in**; their page opens by itself within a few seconds.
-4. Each person picks their household under **I belong to**.
+4. Each person picks their household under **My profile** → **I belong to**.
 
 That's it. The rest works as before: assign months with **Fill empty months** / **Edit months**, approve requests on **Requests**, and hosts announce their dinner from the calendar.
 

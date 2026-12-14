@@ -144,7 +144,7 @@ dialog form{display:grid;gap:14px}
  .brand svg{width:40px;height:40px}.tag{display:none}
  h1{font-size:30px}
  .top{gap:12px}
- .who{width:100%;display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:8px}
+ .who{width:100%;display:flex;justify-content:space-between;align-items:center;gap:8px}
  .who label{font-size:0;gap:0}
  .who select{min-width:0;min-height:40px;font-size:16px}
  nav{position:fixed;left:0;right:0;bottom:0;z-index:5;margin:0;gap:0;display:grid;grid-template-columns:repeat(4,1fr);background:var(--card);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom);box-shadow:0 -4px 20px #2a0d1a14}
