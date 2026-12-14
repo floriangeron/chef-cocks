@@ -1,4 +1,9 @@
 import { createClient } from '@supabase/supabase-js';
+import { inject } from '@vercel/analytics';
+
+// Vercel Web Analytics (cookieless page views; does nothing in dev).
+// Drop the query string so the Google sign-in ?code=... never leaves the browser.
+inject({ beforeSend: e => { const u = new URL(e.url); u.search = ''; return { ...e, url: u.toString() }; } });
 
 const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL;
 const SUPABASE_KEY = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY || import.meta.env.VITE_SUPABASE_ANON_KEY;
