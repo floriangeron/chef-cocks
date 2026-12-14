@@ -30,6 +30,7 @@
    <a href="#dinners" data-v="dinners"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="13" r="6"/><circle cx="12" cy="13" r="2.5"/><path d="M3 6v14M21 6c-2 1.5-2 6 0 7v7"/></svg><span class="lbl-long">Dinners &amp; RSVP</span><span class="lbl-short">Dinners</span></a>
    <a href="#households" data-v="households"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11 12 4l9 7"/><path d="M5 10v10h14V10"/><path d="M10 20v-5h4v5"/></svg><span>Households</span></a>
    <a href="#requests" data-v="requests"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 7h11l-3-3M17 17H6l3 3"/></svg><span>Requests</span><span class="n" id="reqN" hidden></span></a>
+   <a href="#profile" data-v="profile"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-7 8-7s8 3 8 7"/></svg><span class="lbl-long">My profile</span><span class="lbl-short">Profile</span></a>
   </nav>
  </div>
 </header>
@@ -60,7 +61,24 @@
   <div class="bar"><h2 id="dinTitle">Dinners</h2></div>
   <p class="lead">Once a household sets its date and time, everyone can RSVP. The first to sign up get the seats; after that people go on the waiting list and move up if someone cancels.</p>
   <p class="status" id="noHh" hidden>Choose your household under “I belong to” at the top. Only members of a household can announce its dinner and manage its guest list.</p>
+  <div id="hostBanner"></div>
   <div class="dinners" id="dinList"></div>
+ </section>
+
+ <section id="v-manage" hidden>
+  <div class="bar"><h2>Manage your dinner</h2><a href="#dinners" class="back">All dinners</a></div>
+  <p class="lead">Only your household sees this page. It lists everyone who RSVPed, with the allergies from their profile and the dietary notes they added.</p>
+  <div id="manage"></div>
+ </section>
+
+ <section id="v-profile" hidden>
+  <div class="bar"><h2>My profile</h2></div>
+  <div class="profile">
+   <label>Your name<input id="pfName" maxlength="200" autocomplete="name"></label>
+   <label>Allergies and things you can’t eat<textarea id="pfAllergies" maxlength="300" placeholder="e.g. peanuts, shellfish. Leave empty if none."></textarea></label>
+   <p class="hint" style="margin:0">Your allergies are shown to the hosts of every dinner you RSVP to, in their dinner management page. Changes save when you leave the field.</p>
+   <p class="status" id="pfSaved" aria-live="polite"></p>
+  </div>
  </section>
 
  <section id="v-households" hidden>
@@ -121,6 +139,8 @@
   <p id="rsFor" style="margin:0"></p>
   <label>Your name(s) as the host will see them<input id="rsName" maxlength="80" required placeholder="e.g. Anna & Tom"></label>
   <label>Number of people<select id="rsSize"><option>1</option><option selected>2</option><option>3</option><option>4</option><option>5</option><option>6</option></select></label>
+  <label>Dietary notes for the host (optional)<textarea id="rsDiet" maxlength="300" placeholder="e.g. Tom is vegetarian, Anna can’t have gluten"></textarea></label>
+  <p class="hint" style="margin:0" id="rsDietHint">The allergies in your profile are shared with the host automatically. Use this for anything else, or for the other people you bring.</p>
   <div class="end"><button type="button" id="rsCancel">Close</button><button type="submit" class="pri">Confirm RSVP</button></div>
  </form>
 </dialog>

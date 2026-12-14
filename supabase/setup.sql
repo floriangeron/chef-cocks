@@ -41,6 +41,7 @@ create table public.profiles (
   household_id uuid references public.households (id) on delete set null,  -- "I belong to"
   approved     boolean not null default false,
   is_admin     boolean not null default false,
+  allergies    text not null default '' check (char_length(allergies) <= 300),  -- "My profile"
   created_at   timestamptz not null default now()
 );
 
@@ -91,6 +92,7 @@ create table public.rsvps (
   added_by   uuid references public.profiles (id) on delete set null,     -- set when a host added a guest
   name       text not null check (char_length(name) between 1 and 80),
   size       int  not null default 1 check (size between 1 and 6),
+  diet_notes text not null default '' check (char_length(diet_notes) <= 300),
   created_at timestamptz not null default now(),                           -- sign-up order
   unique (event_id, user_id)
 );
@@ -221,7 +223,7 @@ alter table public.events      enable row level security;
 alter table public.rsvps       enable row level security;
 
 -- profiles: you always see yourself; members see everyone. You edit only your own
--- name and household (approved / is_admin can't be changed from the app).
+-- name, household and allergies (approved / is_admin can't be changed from the app).
 create policy "profiles read" on public.profiles for select to authenticated
   using (id = auth.uid() or public.app_is_member());
 create policy "profiles update own" on public.profiles for update to authenticated
@@ -286,7 +288,7 @@ revoke all on public.profiles, public.households, public.assignments,
               public.requests, public.events, public.rsvps from anon, authenticated;
 
 grant select on public.profiles to authenticated;
-grant update (name, household_id) on public.profiles to authenticated;
+grant update (name, household_id, allergies) on public.profiles to authenticated;
 
 grant select, delete on public.households to authenticated;
 grant insert (name, hosts, address, active), update (name, hosts, address, active)
@@ -304,8 +306,8 @@ grant insert (year, household_id, date, time, seats, note) on public.events to a
 grant update (date, time, seats, note) on public.events to authenticated;
 
 grant select, delete on public.rsvps to authenticated;
-grant insert (event_id, user_id, added_by, name, size) on public.rsvps to authenticated;
-grant update (name, size) on public.rsvps to authenticated;
+grant insert (event_id, user_id, added_by, name, size, diet_notes) on public.rsvps to authenticated;
+grant update (name, size, diet_notes) on public.rsvps to authenticated;
 
 revoke all on function public.app_is_member(), public.app_is_admin(), public.app_my_household(),
   public.app_hosts_event(uuid), public.set_approved(uuid, boolean), public.accept_request(uuid),

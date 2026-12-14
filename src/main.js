@@ -7,10 +7,10 @@ const MONTHS = ['January','February','March','April','May','June','July','August
 const MS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const S = {openHh:new Set(),uid:null,me:null,myName:'',admin:false,year:null,hh:[],assign:{},req:[],members:{},names:{},people:[],ev:{},evById:{},rsvp:[],editing:false,ready:false};
+const S = {openHh:new Set(),uid:null,me:null,myName:'',admin:false,year:null,hh:[],assign:{},req:[],members:{},names:{},allergies:{},people:[],ev:{},evById:{},rsvp:[],editing:false,ready:false};
 const today = new Date();
 const status = t => { $('#status').textContent = t || ''; };
-const VIEWS = ['calendar','dinners','households','requests'];
+const VIEWS = ['calendar','dinners','households','requests','profile','manage'];
 
 const sb = SUPABASE_URL && SUPABASE_KEY
   ? createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { flowType: 'pkce', detectSessionInUrl: true, persistSession: true } })
@@ -22,7 +22,7 @@ function route(){
  document.body.classList.toggle('gated', gated);
  $('#v-gate').hidden = !gated;
  const v = VIEWS.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'calendar';
- for (const a of document.querySelectorAll('nav a')) a.toggleAttribute('aria-current', a.dataset.v === v);
+ for (const a of document.querySelectorAll('nav a')) a.toggleAttribute('aria-current', a.dataset.v === (v === 'manage' ? 'dinners' : v));
  for (const s of VIEWS) $('#v-'+s).hidden = gated || s !== v;
 }
 addEventListener('hashchange', route);
@@ -181,7 +181,7 @@ function renderDin(){
   let btn = '';
   if (mineR) btn = `<div class="row"><button data-rs="${esc(eid)}">Change</button><button class="ghost" data-unrs="${esc(mineR.id)}">Cancel my RSVP</button></div>`;
   else if (!host) btn = `<button class="pri" data-rs="${esc(eid)}">${L.used<L.cap&&!L.wait.length?'RSVP':'Join waiting list'}</button>`;
-  if (edit) btn += `<button data-ev="${esc(h.id)}">Edit dinner</button><button data-add="${esc(eid)}">Add a guest</button>`;
+  if (edit) btn += `<a class="btn pri" href="#manage">Manage dinner</a><button data-ev="${esc(h.id)}">Edit dinner</button><button data-add="${esc(eid)}">Add a guest</button>`;
   const d = dOf(e);
   return `<article class="din"><div class="hd">${tile(e)}<div><h3>${esc(h.name||'Unnamed household')}</h3><p>${esc(d.toLocaleDateString(undefined,{weekday:'long'}))}${e.time?' at '+esc(e.time):''}${h.hosts?' · '+esc(h.hosts):''}</p>${h.address?`<p>${esc(h.address)}</p>`:''}</div></div>
   <div class="bd">${e.note?`<p class="note">${esc(e.note)}</p>`:''}
@@ -192,11 +192,52 @@ function renderDin(){
   <div class="row">${btn}</div></div></article>`;
  }).join('') || '<div class="empty">No dinner has a date yet. Hosts set theirs from the calendar with “Set date &amp; time”.</div>';
 }
+/* The host's dinner party management page: everyone on the list with their allergies and notes. */
+function myDinners(){
+ const hid = myHid(); if (!hid) return [];
+ return active().filter(h => h.id === hid);
+}
+function renderHostBanner(){
+ const hs = myDinners().filter(h => evOf(h.id));
+ $('#hostBanner').innerHTML = hs.length ? `<div class="you host-banner"><span>You’re hosting${hs.length===1?' '+esc(fmtWhen(evOf(hs[0].id))):''}. See who’s coming and their allergies.</span><a class="btn pri" href="#manage">Manage your dinner</a></div>` : '';
+}
+function renderManage(){
+ const box = $('#manage'); const y = yearOf(); const hs = myDinners();
+ if (!hs.length){ box.innerHTML = '<div class="empty">Choose your household under “I belong to” at the top. Only members of the hosting household can manage its dinner.</div>'; return; }
+ box.innerHTML = hs.map(h => {
+  const e = evOf(h.id); const eid = y+'_'+h.id;
+  if (!e) return `<div class="din"><div class="bd"><h3>${esc(h.name||'Unnamed household')}</h3><p class="empty" style="margin:0">${monthOf(h.id)!==null ? 'You haven’t announced your dinner in '+y+' yet.' : 'Your household has no month in '+y+' yet.'}</p>${monthOf(h.id)!==null?`<div class="row"><button class="pri" data-ev="${esc(h.id)}">Set date &amp; time</button></div>`:''}</div></div>`;
+  const L = lists(eid);
+  const allergy = r => r.uid ? (S.allergies[r.uid] || '') : '';
+  const all = [...L.going, ...L.wait];
+  const diets = all.filter(r => allergy(r) || r.diet);
+  const row = (r, i, wait) => { const a = allergy(r); return `<tr${wait?' class="wait"':''}>
+   <td class="n">${wait?'W'+(i+1):i+1}</td>
+   <td><b>${esc(r.name||'Someone')}</b><div class="meta">${(+r.size||1)} ${(+r.size||1)>1?'people':'person'}${r.byHost?' · added by you':''}</div></td>
+   <td>${a?`<span class="alg">${esc(a)}</span>`:'<span class="meta">None given</span>'}</td>
+   <td>${r.diet?esc(r.diet):'<span class="meta">–</span>'}</td>
+   <td><button class="ghost kick" data-kick="${esc(r.id)}">Remove</button></td></tr>`; };
+  const head = '<thead><tr><th>#</th><th>Guest</th><th>Allergies (profile)</th><th>Dietary notes</th><th></th></tr></thead>';
+  return `<article class="din manage-card"><div class="hd">${tile(e)}<div><h3>${esc(h.name||'Unnamed household')}</h3><p>${esc(fmtWhen(e))} · ${L.used} of ${L.cap} seats taken${L.wait.length?' · '+L.wait.length+' waiting':''}</p></div></div>
+  <div class="bd">
+   <div class="row"><button data-ev="${esc(h.id)}">Edit dinner</button><button data-add="${esc(eid)}">Add a guest</button></div>
+   <div class="diets"><h4>Allergies &amp; diets to keep in mind</h4>${diets.length ? `<ul>${diets.map(r => `<li><b>${esc(r.name||'Someone')}</b>${L.wait.includes(r)?' <span class="meta">(waiting list)</span>':''}: ${[allergy(r) && '<span class="alg">Allergies: '+esc(allergy(r))+'</span>', r.diet && 'Notes: '+esc(r.diet)].filter(Boolean).join(' · ')}</li>`).join('')}</ul>` : '<p class="empty" style="margin:0">No allergies or dietary notes so far.</p>'}</div>
+   <div><h4>Guests</h4>${L.going.length ? `<div class="tbl"><table class="guests">${head}<tbody>${L.going.map((r,i) => row(r,i,false)).join('')}</tbody></table></div>` : '<div class="empty">No one has RSVPed yet.</div>'}</div>
+   ${L.wait.length ? `<div><h4>Waiting list</h4><div class="tbl"><table class="guests">${head}<tbody>${L.wait.map((r,i) => row(r,i,true)).join('')}</tbody></table></div></div>` : ''}
+   <p class="hint" style="margin:0">Allergies come from each guest’s profile. Guests you add yourself have no profile, so put their needs in the dietary notes.</p>
+  </div></article>`;
+ }).join('');
+}
+function renderProfile(){
+ const n = $('#pfName'), a = $('#pfAllergies');
+ if (document.activeElement !== n) n.value = S.myName || '';
+ if (document.activeElement !== a) a.value = (S.me && S.me.allergies) || '';
+}
 function render(){
  route();
  if (!S.ready) return;
  $('#adminBadge').hidden = !S.admin;
- renderYear(); renderMe(); renderCal(); renderDin(); renderHh(); renderReq();
+ renderYear(); renderMe(); renderCal(); renderDin(); renderHostBanner(); renderManage(); renderHh(); renderReq(); renderProfile();
 }
 
 /* ---------- sign-in and waiting screens ---------- */
@@ -223,9 +264,9 @@ document.addEventListener('click', async e => {
 const TABLES = ['profiles','households','assignments','requests','events','rsvps'];
 const LOAD = {
  async profiles(){
-  const rows = await run(sb.from('profiles').select('id,name,email,household_id,approved,is_admin'));
-  S.people = rows; S.members = {}; S.names = {};
-  for (const p of rows){ if (p.approved && p.household_id) S.members[p.id] = p.household_id; S.names[p.id] = p.name; }
+  const rows = await run(sb.from('profiles').select('id,name,email,household_id,approved,is_admin,allergies'));
+  S.people = rows; S.members = {}; S.names = {}; S.allergies = {};
+  for (const p of rows){ if (p.approved && p.household_id) S.members[p.id] = p.household_id; S.names[p.id] = p.name; S.allergies[p.id] = (p.allergies || '').trim(); }
   const me = rows.find(p => p.id === S.uid);
   if (me){ S.me = me; S.myName = me.name; S.admin = me.approved && me.is_admin; }
  },
@@ -250,7 +291,7 @@ const LOAD = {
  },
  async rsvps(){
   const rows = await run(sb.from('rsvps').select('*'));
-  S.rsvp = rows.map(r => ({id:r.id, eid:S.evById[r.event_id] || ('?'+r.event_id), uid:r.user_id, name:r.name, size:r.size, at:ms(r.created_at), byHost:!!r.added_by}));
+  S.rsvp = rows.map(r => ({id:r.id, eid:S.evById[r.event_id] || ('?'+r.event_id), uid:r.user_id, name:r.name, size:r.size, diet:(r.diet_notes || '').trim(), at:ms(r.created_at), byHost:!!r.added_by}));
  },
 };
 async function refresh(...tables){
@@ -298,6 +339,18 @@ $('#me').addEventListener('change', async e => {
  if (!S.uid) return; const v = e.target.value || null;
  if (await guard(run(sb.from('profiles').update({household_id:v}).eq('id', S.uid)), 'Could not save which household you are.')) refresh('profiles');
 });
+async function saveProfile(field, el, max){
+ const val = el.value.trim().slice(0, max);
+ const cur = field === 'name' ? (S.myName || '') : ((S.me && S.me.allergies) || '');
+ if (!S.uid || val === cur) return;
+ if (field === 'name' && !val){ el.value = cur; return; }
+ $('#pfSaved').textContent = '';
+ if (await guard(run(sb.from('profiles').update({[field]:val}).eq('id', S.uid)), 'Could not save your profile.')){
+  $('#pfSaved').textContent = 'Saved.'; refresh('profiles');
+ }
+}
+$('#pfName').addEventListener('change', e => saveProfile('name', e.target, 200));
+$('#pfAllergies').addEventListener('change', e => saveProfile('allergies', e.target, 300));
 $('#editToggle').addEventListener('click', () => { S.editing = !S.editing; renderCal(); });
 function setMonth(hid, m){
  const y = yearOf();
@@ -417,13 +470,13 @@ $('#evDel').addEventListener('click', async () => {
 
 /* RSVP */
 const rsDlg = $('#rsDlg'); let rsEid = null, rsAdd = false;
-$('#dinList').addEventListener('click', async e => {
+async function rsvpClick(e){
  const a = e.target.closest('[data-add]');
  if (a){
   rsEid = a.dataset.add; rsAdd = true; const ev = S.ev[rsEid];
   rsDlg.querySelector('h2').textContent = 'Add a guest';
   $('#rsFor').textContent = 'Adds someone to the end of the list for '+fmtWhen(ev)+'. Use it for guests who aren’t in the app.';
-  $('#rsName').value = ''; $('#rsSize').value = '1';
+  $('#rsName').value = ''; $('#rsSize').value = '1'; $('#rsDiet').value = ''; $('#rsDietHint').hidden = true;
   try { rsDlg.showModal(); } catch { rsDlg.setAttribute('open',''); }
   return;
  }
@@ -439,6 +492,7 @@ $('#dinList').addEventListener('click', async e => {
   $('#rsFor').textContent = hName(ev.hid)+', '+fmtWhen(ev)+'.';
   let saved = ''; try { saved = localStorage.getItem('rsName') || ''; } catch {}
   $('#rsName').value = mine ? mine.name : (saved || S.myName); $('#rsSize').value = String(mine ? mine.size : 2);
+  $('#rsDiet').value = mine ? mine.diet : ''; $('#rsDietHint').hidden = false;
   try { rsDlg.showModal(); } catch { rsDlg.setAttribute('open',''); }
   return;
  }
@@ -447,21 +501,24 @@ $('#dinList').addEventListener('click', async e => {
   if (!await ask('Cancel your RSVP?', 'Your seat goes to the next person on the waiting list.', 'Cancel RSVP')) return;
   u.disabled = true; if (await guard(run(sb.from('rsvps').delete().eq('id', u.dataset.unrs)))) refresh('rsvps'); return;
  }
-});
+}
+$('#dinList').addEventListener('click', rsvpClick);
+$('#manage').addEventListener('click', rsvpClick);
 $('#rsCancel').addEventListener('click', () => rsDlg.close());
 $('#rsForm').addEventListener('submit', async e => {
  e.preventDefault(); if (!S.uid || !rsEid) return;
  const ev = S.ev[rsEid]; if (!ev) return;
  const name = $('#rsName').value.trim().slice(0,80); if (!name) return;
  const size = Math.max(1, Math.min(6, +$('#rsSize').value || 1));
+ const diet_notes = $('#rsDiet').value.trim().slice(0,300);
  if (rsAdd){
   if (!canHost(ev.hid)) return;
-  if (await guard(run(sb.from('rsvps').insert({event_id:ev.id, user_id:null, added_by:S.uid, name, size})))){ rsDlg.close(); refresh('rsvps'); }
+  if (await guard(run(sb.from('rsvps').insert({event_id:ev.id, user_id:null, added_by:S.uid, name, size, diet_notes})))){ rsDlg.close(); refresh('rsvps'); }
   return;
  }
  try { localStorage.setItem('rsName', name); } catch {}
  const mine = S.rsvp.find(r => r.eid===rsEid && r.uid===S.uid);
- const q = mine ? sb.from('rsvps').update({name, size}).eq('id', mine.id) : sb.from('rsvps').insert({event_id:ev.id, user_id:S.uid, name, size});
+ const q = mine ? sb.from('rsvps').update({name, size, diet_notes}).eq('id', mine.id) : sb.from('rsvps').insert({event_id:ev.id, user_id:S.uid, name, size, diet_notes});
  if (await guard(run(q))){ rsDlg.close(); refresh('rsvps'); }
 });
 
