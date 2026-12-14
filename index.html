@@ -21,7 +21,6 @@
    </div></div>
    <div class="who">
     <label>Year<select id="year" aria-label="Year"></select></label>
-    <label>I belong to<select id="me" aria-label="I belong to"><option value="">Choose household</option></select></label>
     <span id="adminBadge" class="badge" hidden>Admin</span>
    </div>
   </div>
@@ -60,7 +59,7 @@
  <section id="v-dinners" hidden>
   <div class="bar"><h2 id="dinTitle">Dinners</h2></div>
   <p class="lead">Once a household sets its date and time, everyone can RSVP. The first to sign up get the seats; after that people go on the waiting list and move up if someone cancels.</p>
-  <p class="status" id="noHh" hidden>Choose your household under “I belong to” at the top. Only members of a household can announce its dinner and manage its guest list.</p>
+  <p class="status" id="noHh" hidden>Choose your household under “I belong to” on <a href="#profile">My profile</a>. Only members of a household can announce its dinner and manage its guest list.</p>
   <div id="hostBanner"></div>
   <div class="dinners" id="dinList"></div>
  </section>
@@ -75,6 +74,8 @@
   <div class="bar"><h2>My profile</h2></div>
   <div class="profile">
    <label>Your name<input id="pfName" maxlength="200" autocomplete="name"></label>
+   <label>I belong to<select id="me"><option value="">Choose household</option></select></label>
+   <p class="hint" style="margin:-8px 0 0">Members of a household can announce its dinner and manage its guest list.</p>
    <label>Allergies and things you can’t eat<textarea id="pfAllergies" maxlength="300" placeholder="e.g. peanuts, shellfish. Leave empty if none."></textarea></label>
    <p class="hint" style="margin:0">Your allergies are shown to the hosts of every dinner you RSVP to, in their dinner management page. Changes save when you leave the field.</p>
    <p class="status" id="pfSaved" aria-live="polite"></p>

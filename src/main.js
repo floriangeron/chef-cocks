@@ -203,7 +203,7 @@ function renderHostBanner(){
 }
 function renderManage(){
  const box = $('#manage'); const y = yearOf(); const hs = myDinners();
- if (!hs.length){ box.innerHTML = '<div class="empty">Choose your household under “I belong to” at the top. Only members of the hosting household can manage its dinner.</div>'; return; }
+ if (!hs.length){ box.innerHTML = '<div class="empty">Choose your household under “I belong to” on <a href="#profile">My profile</a>. Only members of the hosting household can manage its dinner.</div>'; return; }
  box.innerHTML = hs.map(h => {
   const e = evOf(h.id); const eid = y+'_'+h.id;
   if (!e) return `<div class="din"><div class="bd"><h3>${esc(h.name||'Unnamed household')}</h3><p class="empty" style="margin:0">${monthOf(h.id)!==null ? 'You haven’t announced your dinner in '+y+' yet.' : 'Your household has no month in '+y+' yet.'}</p>${monthOf(h.id)!==null?`<div class="row"><button class="pri" data-ev="${esc(h.id)}">Set date &amp; time</button></div>`:''}</div></div>`;

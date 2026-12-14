@@ -26,7 +26,7 @@ The rules are enforced by the database (Postgres row-level security), not only b
 - Everyone who is let in can see everything and add, edit or remove households.
 - Only the admin assigns months and accepts or declines swap/move requests. Accepting applies the change in one step (`accept_request`).
 - You can only ask for changes for your own household, and withdraw your own requests.
-- Only members of a household ("I belong to") can announce, edit or cancel its dinner, add guests and remove people from its list.
+- Only members of a household ("I belong to", on My profile) can announce, edit or cancel its dinner, add guests and remove people from its list.
 - You can only create, change or cancel your own RSVP. The database stamps the sign-up time, so nobody can jump the queue.
 - You can only edit your own profile (name and allergies). The site shows allergies and RSVP dietary notes only to the hosting household, on its "Manage your dinner" page. The database does not hide them from other members: the group agreed that's fine.
 
