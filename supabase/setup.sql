@@ -34,7 +34,7 @@ create table public.households (
   name       text not null default '' check (char_length(name) <= 200),
   hosts      text not null default '' check (char_length(hosts) <= 200),
   address    text not null default '' check (char_length(address) <= 200),
-  active     boolean not null default true,   -- "Participates" this year
+  active     boolean not null default true,   -- always true: every household participates (kept for older databases)
   created_at timestamptz not null default now()
 );
 
