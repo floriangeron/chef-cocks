@@ -33,6 +33,9 @@ function route(){
 addEventListener('hashchange', route);
 
 /* ---------- helpers ---------- */
+/* Years offered in the top-right picker. To open a new year, add it here (and update DEFAULT_YEAR if it should open by default). */
+const YEARS = [2027];
+const DEFAULT_YEAR = 2027;
 const yearOf = () => S.year;
 const active = () => [...S.hh].sort((a,b) => (a.name||'').localeCompare(b.name||''));
 const hName = id => { const h = S.hh.find(x => x.id === id); return h ? (h.name || 'Unnamed household') : 'Removed household'; };
@@ -78,11 +81,8 @@ async function guard(p, msg){
 
 /* ---------- render ---------- */
 function renderYear(){
- const sel = $('#year'); const base = today.getFullYear();
- const ys = new Set([base-1, base, base+1, S.year]);
- for (const k of Object.values(S.assign)) ys.add(k.year);
- const list = [...ys].filter(Boolean).sort();
- sel.innerHTML = list.map(y => `<option value="${y}"${y===S.year?' selected':''}>${y}</option>`).join('');
+ const sel = $('#year');
+ sel.innerHTML = YEARS.map(y => `<option value="${y}"${y===S.year?' selected':''}>${y}</option>`).join('');
 }
 function renderMe(){
  const sel = $('#me'); if (document.activeElement === sel) return;
@@ -595,7 +595,7 @@ $('#v-requests').addEventListener('click', async e => {
 });
 
 /* ---------- boot ---------- */
-S.year = today.getFullYear() + (today.getMonth() >= 9 ? 1 : 0);
+S.year = YEARS.includes(DEFAULT_YEAR) ? DEFAULT_YEAR : YEARS[YEARS.length-1];
 if (!sb) gate('config');
 else {
  status('Loading…');
