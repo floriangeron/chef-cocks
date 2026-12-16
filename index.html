@@ -22,6 +22,7 @@
    <div class="who">
     <label>Year<select id="year" aria-label="Year"></select></label>
     <span id="adminBadge" class="badge" hidden>Admin</span>
+    <button class="out" data-signout="1" title="Log out of Chef cocks on this device"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 20H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h3M16 17l5-5-5-5M21 12H9"/></svg>Log out</button>
    </div>
   </div>
   <nav>
@@ -81,6 +82,7 @@
    <p class="hint" style="margin:0">Your allergies are shown to the hosts of every dinner you RSVP to, in their dinner management page. Changes save when you leave the field.</p>
    <p class="status" id="pfSaved" aria-live="polite"></p>
   </div>
+  <div class="acct" id="acct"></div>
  </section>
 
  <section id="v-households" hidden>
@@ -88,7 +90,6 @@
   <p class="lead">Everyone can edit these.</p>
   <div class="hh" id="hhList"></div>
   <div class="people" id="people" hidden></div>
-  <div class="acct" id="acct"></div>
  </section>
 
  <section id="v-requests" hidden>

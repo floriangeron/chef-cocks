@@ -170,7 +170,7 @@ function renderPeople(){
    + `<h4 style="margin:12px 0 0;color:var(--mute);font-weight:500">Have access (${inn.length})</h4>`
    + inn.map(p => row(p, p.id===S.uid ? '' : `<button class="ghost" data-deny="${esc(p.id)}">Remove access</button>`)).join('');
  }
- $('#acct').innerHTML = `<span>Signed in as <b>${esc(S.myName||'you')}</b>${S.me&&S.me.email?' ('+esc(S.me.email)+')':''}</span><button class="ghost" data-signout="1">Sign out</button>`;
+ $('#acct').innerHTML = `<span>Signed in as <b>${esc(S.myName||'you')}</b>${S.me&&S.me.email?' ('+esc(S.me.email)+')':''}</span><button class="ghost" data-signout="1">Log out</button>`;
 }
 function reqText(r){
  const who = esc(hName(r.hid));
@@ -276,14 +276,14 @@ function gate(kind){
  const box = $('#gate');
  if (kind === 'config') box.innerHTML = `<h2>Almost there</h2><p>This site is not connected to its database yet. Set <code>VITE_SUPABASE_URL</code> and <code>VITE_SUPABASE_PUBLISHABLE_KEY</code> (see SETUP.md) and deploy again.</p>`;
  else if (kind === 'signin') box.innerHTML = `<h2>Welcome</h2><p>Sign in to see who hosts when and to RSVP for dinners.</p><button class="pri" data-signin="1">${G_ICON} Continue with Google</button>`;
- else box.innerHTML = `<h2>Almost in</h2><p>Thanks${S.myName?', '+esc(S.myName.split(' ')[0]):''}. The organiser needs to let you in once. This page opens by itself as soon as that’s done.</p><div class="row" style="justify-content:center"><button data-recheck="1">Check again</button><button class="ghost" data-signout="1">Sign out</button></div><p class="hint">Signed in as ${esc(S.me&&S.me.email||'')}</p>`;
+ else box.innerHTML = `<h2>Almost in</h2><p>Thanks${S.myName?', '+esc(S.myName.split(' ')[0]):''}. The organiser needs to let you in once. This page opens by itself as soon as that’s done.</p><div class="row" style="justify-content:center"><button data-recheck="1">Check again</button><button class="ghost" data-signout="1">Log out</button></div><p class="hint">Signed in as ${esc(S.me&&S.me.email||'')}</p>`;
 }
 document.addEventListener('click', async e => {
  if (e.target.closest('[data-signin]')){
   const { error } = await sb.auth.signInWithOAuth({ provider:'google', options:{ redirectTo: location.origin + location.pathname } });
   if (error) status('Could not start Google sign-in: ' + error.message);
  } else if (e.target.closest('[data-signout]')){
-  await sb.auth.signOut(); location.hash = ''; location.reload();
+  await sb.auth.signOut({ scope:'local' }); location.hash = ''; location.reload();
  } else if (e.target.closest('[data-recheck]')){
   start(true);
  }
