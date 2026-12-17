@@ -18,6 +18,14 @@ npm run dev     # local development
 npm run build   # what Vercel runs; output in dist/
 ```
 
+## Home screen app
+
+The site can be added to a phone's home screen and then opens full screen like an app, named "Chef Cocks".
+
+- `public/manifest.webmanifest` sets the name, colours and icons; the iOS meta tags are in `index.html`.
+- Icons in `public/icons/` are PNGs of the plate-and-cutlery logo from the header (`apple-touch-icon.png` 180px, 192px and 512px, plus a 512px "maskable" one with more margin for Android).
+- On iPhone: open the site in Safari, tap Share, then "Add to Home Screen". The home screen app keeps its own login, separate from Safari, so you sign in with Google once more inside it.
+
 ## Who can do what
 
 The rules are enforced by the database (Postgres row-level security), not only by the page.
