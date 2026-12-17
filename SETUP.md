@@ -94,7 +94,30 @@ That's it. The rest works as before: households claim their own month on the cal
 
 ---
 
-## Updating the database later
+## 8. Emails about new dinners
+
+When a household announces its dinner, everyone else who has an account gets an email so they can sign up in time. The hosting household itself gets none. People can switch it off under **My profile** → **Email me about new dinners**, or with the link at the bottom of each email.
+
+The emails go out through **Resend** (free up to 100 emails a day and 3,000 a month) from a small Supabase function. Until you finish this step the site works as before and just sends no emails.
+
+**What you need first: a domain name you own**, for example `chefcocks.be`. Resend only sends to other people from an address on a domain you've verified; without one it can only email your own address. If you don't have a domain, buy one at any registrar (about €10 a year).
+
+1. **Database** (only if your database existed before this feature): run [`005_dinner_emails.sql`](supabase/migrations/005_dinner_emails.sql) as described under *Updating the database later* below.
+2. **Resend account**: go to [resend.com](https://resend.com) and sign up.
+3. **Verify your domain**: Resend → **Domains** → **Add domain**. Resend suggests a subdomain such as `mail.chefcocks.be`, which is a good choice. It then shows a few DNS records (TXT and MX). Add each one in your domain registrar's DNS settings, exactly as shown, then click **Verify DNS Records** in Resend. It can take from a few minutes to a few hours before it says *Verified*.
+4. **API key**: Resend → **API Keys** → **Create API key**, permission **Sending access**, and copy the key (`re_...`). You only see it once.
+5. **Supabase secrets**: Supabase → **Edge Functions** → **Secrets**. Add these three and save:
+   - `RESEND_API_KEY` = the key from 4.
+   - `EMAIL_FROM` = the sender, on your verified domain, for example `Chef cocks <dinners@mail.chefcocks.be>`. The part before the `@` can be anything.
+   - `SITE_URL` = your site address, for example `https://chef-cocks.vercel.app`. The emails link here.
+6. **The email function**: Supabase → **Edge Functions** → **Deploy a new function** → **Via Editor**.
+   - Name it exactly `dinner-emails`.
+   - Delete the example code, then paste the whole of [`supabase/functions/dinner-emails/index.ts`](supabase/functions/dinner-emails/index.ts) from this repository.
+   - Click **Deploy function**.
+7. **Switch off JWT verification** for it: open the function → **Details** (or its settings) → turn **Verify JWT** off → **Save**. This is needed because the unsubscribe link must work without signing in. The function checks itself who is calling: only a member of the hosting household can trigger the email, and each dinner is emailed about only once.
+8. **Check it**: on the function page click **Test**, choose **POST**, use the body `{"unsubscribe":"00000000-0000-0000-0000-000000000000"}` and click **Send Request**. The answer *This unsubscribe link is not valid.* means the function is up. The real test is the next dinner someone announces: the site then says *Dinner announced. N people got an email about it.*, and Resend → **Emails** lists every email sent.
+
+If an email didn't arrive, look in Resend → **Emails** (was it sent? bounced?) and Supabase → **Edge Functions** → `dinner-emails` → **Logs**. If sending failed (for example because the domain wasn't verified yet), the host can open the dinner and click **Save** again: that tries once more. Each dinner is only ever emailed about once.
 
 When a new feature needs a database change, it comes as a file in [`supabase/migrations/`](supabase/migrations). Run each one once, in order, in Supabase → **SQL Editor** → **New query** → paste the whole file → **Run**. They only add things and keep your data, and running one twice does no harm. Run the migration **before** the new site version goes live on Vercel, or the site can't load its data until you do.
 
@@ -103,6 +126,7 @@ When a new feature needs a database change, it comes as a file in [`supabase/mig
 | [`002_allergies.sql`](supabase/migrations/002_allergies.sql) | Allergies on My profile, dietary notes on RSVPs |
 | [`003_claim_months.sql`](supabase/migrations/003_claim_months.sql) | Households claim their own month; swaps are decided by the other household |
 | [`004_all_households_participate.sql`](supabase/migrations/004_all_households_participate.sql) | Every household participates (the "Participates" checkbox is gone). Only needed if a household was ever unticked |
+| [`005_dinner_emails.sql`](supabase/migrations/005_dinner_emails.sql) | Emails about new dinners: the switch on My profile and the unsubscribe codes. Dinners announced before you run it never trigger an email |
 
 *Setting up a brand new database?* `setup.sql` already includes all migrations, so skip them.
 

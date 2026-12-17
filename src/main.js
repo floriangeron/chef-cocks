@@ -261,6 +261,8 @@ function renderProfile(){
  const n = $('#pfName'), a = $('#pfAllergies');
  if (document.activeElement !== n) n.value = S.myName || '';
  if (document.activeElement !== a) a.value = (S.me && S.me.allergies) || '';
+ $('#pfEmail').checked = !S.me || S.me.email_dinners !== false;
+ $('#pfEmailAddr').textContent = (S.me && S.me.email) || 'your Google address';
 }
 function render(){
  route();
@@ -293,7 +295,7 @@ document.addEventListener('click', async e => {
 const TABLES = ['profiles','households','assignments','requests','events','rsvps'];
 const LOAD = {
  async profiles(){
-  const rows = await run(sb.from('profiles').select('id,name,email,household_id,approved,is_admin,allergies'));
+  const rows = await run(sb.from('profiles').select('id,name,email,household_id,approved,is_admin,allergies,email_dinners'));
   S.people = rows; S.members = {}; S.names = {}; S.allergies = {};
   for (const p of rows){ if (p.approved && p.household_id) S.members[p.id] = p.household_id; S.names[p.id] = p.name; S.allergies[p.id] = (p.allergies || '').trim(); }
   const me = rows.find(p => p.id === S.uid);
@@ -314,7 +316,7 @@ const LOAD = {
  async events(){
   const rows = await run(sb.from('events').select('*'));
   const o = {}, byId = {};
-  for (const e of rows){ const k = e.year+'_'+e.household_id; o[k] = {id:e.id, year:e.year, hid:e.household_id, date:e.date, time:e.time, cap:e.seats, note:e.note}; byId[e.id] = k; }
+  for (const e of rows){ const k = e.year+'_'+e.household_id; o[k] = {id:e.id, year:e.year, hid:e.household_id, date:e.date, time:e.time, cap:e.seats, note:e.note, notified:!!e.notified_at}; byId[e.id] = k; }
   S.ev = o; S.evById = byId;
   await LOAD.rsvps();
  },
@@ -380,6 +382,13 @@ async function saveProfile(field, el, max){
 }
 $('#pfName').addEventListener('change', e => saveProfile('name', e.target, 200));
 $('#pfAllergies').addEventListener('change', e => saveProfile('allergies', e.target, 300));
+$('#pfEmail').addEventListener('change', async e => {
+ if (!S.uid) return; const on = e.target.checked;
+ $('#pfSaved').textContent = '';
+ if (await guard(run(sb.from('profiles').update({email_dinners:on}).eq('id', S.uid)), 'Could not save your email setting.')){
+  $('#pfSaved').textContent = on ? 'Saved. You’ll get an email when a dinner is announced.' : 'Saved. No more emails about new dinners.'; refresh('profiles');
+ } else e.target.checked = !on;
+});
 $('#editToggle').addEventListener('click', () => { S.editing = !S.editing; renderCal(); });
 function setMonth(hid, m){
  const y = yearOf();
@@ -519,9 +528,20 @@ $('#evForm').addEventListener('submit', async e => {
   if (!await guard(run(sb.rpc('claim_month', {y, m})))) return;
   await refresh('assignments');
  }
- const q = prev ? sb.from('events').update(data).eq('id', prev.id) : sb.from('events').insert({...data, year:y, household_id:evHid});
- if (await guard(run(q))){ evDlg.close(); location.hash = 'dinners'; refresh('events'); }
+ const q = prev ? sb.from('events').update(data).eq('id', prev.id) : sb.from('events').insert({...data, year:y, household_id:evHid}).select('id').single();
+ const saved = await guard(run(q));
+ if (saved){ evDlg.close(); location.hash = 'dinners'; refresh('events'); const eid = prev ? prev.id : saved.id; if (eid && !(prev && prev.notified)) emailGroup(eid); }
 });
+/* A new dinner: ask the dinner-emails function to email the group (see SETUP.md, step 8).
+   The function emails about each dinner once; if that failed, saving the dinner again retries.
+   If email isn't set up yet the call fails quietly and nothing else changes. */
+async function emailGroup(eventId){
+ try {
+  const { data, error } = await sb.functions.invoke('dinner-emails', { body:{ event_id:eventId } });
+  if (error) throw error;
+  if (data && data.sent) status(`Dinner announced. ${data.sent} ${data.sent === 1 ? 'person got' : 'people got'} an email about it.`);
+ } catch(e){ console.warn('New dinner email not sent:', e); }
+}
 $('#evDel').addEventListener('click', async () => {
  if (!await ask('Cancel this dinner?', 'The date is removed and everyone’s RSVP is deleted. You can announce a new date afterwards.', 'Cancel dinner')) return;
  const e = evOf(evHid); if (!e) return;
@@ -594,9 +614,26 @@ $('#v-requests').addEventListener('click', async e => {
  refresh('requests', 'assignments');
 });
 
+/* ---------- unsubscribe link from a "new dinner" email: #unsubscribe=<code> ---------- */
+const unsubToken = (location.hash.match(/^#unsubscribe=([0-9a-f-]{36})$/i) || [])[1];
+function unsubscribePage(){
+ status(''); route(); $('#v-gate').hidden = false; document.body.classList.add('gated');
+ const box = $('#gate');
+ box.innerHTML = `<h2>Stop dinner emails?</h2><p>You won’t get an email any more when a household announces its dinner. You can switch them back on any time under My profile.</p><div class="row" style="justify-content:center"><button class="pri" data-unsub="1">Stop emails</button><button class="ghost" data-open="1">Keep them</button></div>`;
+ box.addEventListener('click', async e => {
+  if (e.target.closest('[data-open]')){ location.hash = ''; location.reload(); return; }
+  const b = e.target.closest('[data-unsub]'); if (!b) return;
+  b.disabled = true;
+  const { data, error } = await sb.functions.invoke('dinner-emails', { body:{ unsubscribe:unsubToken } });
+  if (error || !data || !data.ok){ b.disabled = false; status('That didn’t work. You can also switch the emails off under My profile.'); return; }
+  box.innerHTML = `<h2>Done</h2><p>You won’t get emails about new dinners any more. To switch them back on, go to My profile.</p><div class="row" style="justify-content:center"><button class="pri" data-open="1">Open Chef cocks</button></div>`;
+ });
+}
+
 /* ---------- boot ---------- */
 S.year = YEARS.includes(DEFAULT_YEAR) ? DEFAULT_YEAR : YEARS[YEARS.length-1];
 if (!sb) gate('config');
+else if (unsubToken) unsubscribePage();
 else {
  status('Loading…');
  sb.auth.onAuthStateChange((ev) => { if (ev === 'SIGNED_IN' && !S.ready) setTimeout(() => start(), 0); if (ev === 'SIGNED_OUT') gate('signin'); });
