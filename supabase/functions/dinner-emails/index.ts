@@ -184,7 +184,7 @@ async function sendAll(ev: Event, senderId: string): Promise<{ sent: number; fai
 <p><b>${esc(host)}</b>${hosts ? ' (' + esc(hosts) + ')' : ''} announced their dinner:</p>
 <p style="font-size:20px;margin:8px 0"><b>${esc(when)}</b> at ${esc(ev.time)}<br><span style="font-size:15px;color:#6b5f57">${ev.seats} seat${ev.seats === 1 ? '' : 's'}</span></p>
 ${ev.note ? `<p style="border-left:3px solid #d9c9b8;padding-left:12px;color:#4a3f38">${esc(ev.note).replace(/\n/g, '<br>')}</p>` : ''}
-<p><a href="${esc(signUp)}" style="display:inline-block;background:#b5452b;color:#fff;padding:10px 18px;border-radius:8px;text-decoration:none">Sign up on Chef cocks</a></p>
+<p><a href="${esc(signUp)}" style="display:inline-block;background:#6b1f3a;color:#fff;padding:10px 18px;border-radius:8px;text-decoration:none">Sign up on Chef cocks</a></p>
 <p style="font-size:14px;color:#6b5f57">Seats go in sign-up order; after that you join the waiting list.</p>
 <hr style="border:none;border-top:1px solid #e5dcd3;margin:24px 0 12px">
 <p style="font-size:12px;color:#8a7f77">You get this email because you are a member of Chef cocks.
