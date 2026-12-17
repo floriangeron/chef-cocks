@@ -1,4 +1,4 @@
-// Chef cocks: "new dinner" emails, sent through Resend.
+// Chef cocks: "new dinner" emails, sent from the organiser's Gmail account.
 //
 // The site calls this function right after a household announces its dinner.
 // It emails every member who has an account, except the hosting household itself
@@ -11,16 +11,24 @@
 // (the function checks who is calling itself). See SETUP.md, step 8.
 //
 // Secrets (Supabase > Edge Functions > Secrets):
-//   RESEND_API_KEY  your Resend API key (re_...)
-//   EMAIL_FROM      the sender, e.g. "Chef cocks <dinners@your-domain.com>"
-//   SITE_URL        your site address, e.g. https://chef-cocks.vercel.app
+//   GMAIL_USER          the Gmail address the emails come from, e.g. someone@gmail.com
+//   GMAIL_APP_PASSWORD  a Google app password for that account (16 letters; spaces are fine)
+//   SITE_URL            your site address, e.g. https://chef-cocks.vercel.app
 // SUPABASE_URL and the secret key are provided by Supabase automatically.
+//
+// Mail goes out over SMTP with TLS on port 465 (Supabase blocks ports 25 and 587).
+// Gmail allows about 500 emails a day from a personal account.
 
 import { createClient } from 'npm:@supabase/supabase-js@2';
+import nodemailer from 'npm:nodemailer@6';
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL') ?? '';
-const RESEND_API_KEY = Deno.env.get('RESEND_API_KEY') ?? '';
-const EMAIL_FROM = Deno.env.get('EMAIL_FROM') ?? '';
+const GMAIL_USER = (Deno.env.get('GMAIL_USER') ?? '').trim();
+const GMAIL_APP_PASSWORD = (Deno.env.get('GMAIL_APP_PASSWORD') ?? '').replace(/\s+/g, '');
+const SENDER_NAME = 'Chef cocks';
+// Only for testing against another mail server; normally left unset.
+const SMTP_HOST = Deno.env.get('SMTP_HOST') || 'smtp.gmail.com';
+const SMTP_PORT = Number(Deno.env.get('SMTP_PORT') || 465);
 const SITE_URL = (Deno.env.get('SITE_URL') ?? '').replace(/\/+$/, '');
 const FUNCTION_URL = `${SUPABASE_URL}/functions/v1/dinner-emails`;
 
@@ -83,8 +91,8 @@ async function unsubscribe(token: string) {
 }
 
 async function announce(req: Request, eventId: string) {
-  if (!RESEND_API_KEY || !EMAIL_FROM || !SITE_URL) {
-    return reply({ error: 'Email is not set up yet: RESEND_API_KEY, EMAIL_FROM and SITE_URL are needed.' }, 503);
+  if (!GMAIL_USER || !GMAIL_APP_PASSWORD || !SITE_URL) {
+    return reply({ error: 'Email is not set up yet: GMAIL_USER, GMAIL_APP_PASSWORD and SITE_URL are needed.' }, 503);
   }
   if (!UUID.test(eventId)) return reply({ error: 'Unknown dinner' }, 400);
 
@@ -109,27 +117,31 @@ async function announce(req: Request, eventId: string) {
   if (claimErr) return reply({ error: claimErr.message }, 500);
   if (!claimed?.length) return reply({ sent: 0, already: true });
 
+  let result: { sent: number; failed: string[] };
   try {
-    const sent = await sendAll(ev, uid);
-    return reply({ sent });
+    result = await sendAll(ev, uid);
   } catch (e) {
-    // Let the host try again later.
-    await db.from('events').update({ notified_at: null }).eq('id', eventId);
-    console.error(e);
-    return reply({ error: String((e as Error)?.message ?? e) }, 502);
+    result = { sent: 0, failed: [String((e as Error)?.message ?? e)] };
   }
+  if (result.failed.length) console.error('Some dinner emails failed:', result.failed);
+  if (!result.sent && result.failed.length) {
+    // Nothing went out: let the host try again by saving the dinner once more.
+    await db.from('events').update({ notified_at: null }).eq('id', eventId);
+    return reply({ error: result.failed[0] }, 502);
+  }
+  return reply({ sent: result.sent, failed: result.failed.length });
 }
 
 type Event = { id: string; household_id: string; date: string; time: string; seats: number; note: string };
 
-async function sendAll(ev: Event, senderId: string): Promise<number> {
+async function sendAll(ev: Event, senderId: string): Promise<{ sent: number; failed: string[] }> {
   const { data: hh } = await db.from('households').select('name, hosts').eq('id', ev.household_id).maybeSingle();
   const { data: people, error } = await db.from('profiles')
     .select('id, name, email, household_id')
     .eq('approved', true).eq('email_dinners', true).neq('email', '').neq('id', senderId);
   if (error) throw error;
   const to = (people ?? []).filter((p) => p.household_id !== ev.household_id && /@/.test(p.email));
-  if (!to.length) return 0;
+  if (!to.length) return { sent: 0, failed: [] };
 
   // Make sure everyone has an unsubscribe code, then read them.
   const ids = to.map((p) => p.id);
@@ -179,8 +191,8 @@ ${ev.note ? `<p style="border-left:3px solid #d9c9b8;padding-left:12px;color:#4a
 <a href="${esc(stop)}" style="color:#8a7f77">Stop these emails</a>, or switch off “Email me about new dinners” on My profile.</p>
 </div>`;
     return {
-      from: EMAIL_FROM,
-      to: [p.email],
+      from: { name: SENDER_NAME, address: GMAIL_USER },
+      to: p.email,
       subject,
       text,
       html,
@@ -191,14 +203,30 @@ ${ev.note ? `<p style="border-left:3px solid #d9c9b8;padding-left:12px;color:#4a
     };
   });
 
-  // Resend sends up to 100 emails per batch call.
-  for (let i = 0; i < emails.length; i += 100) {
-    const res = await fetch('https://api.resend.com/emails/batch', {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${RESEND_API_KEY}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify(emails.slice(i, i + 100)),
-    });
-    if (!res.ok) throw new Error(`Resend said ${res.status}: ${await res.text()}`);
+  const smtp = nodemailer.createTransport({
+    host: SMTP_HOST,
+    port: SMTP_PORT,
+    secure: true,
+    pool: true,
+    maxConnections: 1,
+    auth: { user: GMAIL_USER, pass: GMAIL_APP_PASSWORD },
+    tls: Deno.env.get('SMTP_INSECURE_TEST') ? { rejectUnauthorized: false } : undefined,
+  });
+  let sent = 0;
+  const failed: string[] = [];
+  try {
+    for (const m of emails) {
+      try {
+        await smtp.sendMail(m);
+        sent++;
+      } catch (e) {
+        failed.push(`${m.to}: ${(e as Error)?.message ?? e}`);
+        // Wrong password or Gmail refusing: no point trying everyone else.
+        if (!sent && failed.length === 1 && /auth|login|credentials|535|534/i.test(String((e as Error)?.message))) break;
+      }
+    }
+  } finally {
+    smtp.close();
   }
-  return emails.length;
+  return { sent, failed };
 }

@@ -28,11 +28,11 @@ The site can be added to a phone's home screen and then opens full screen like a
 
 ## Emails about new dinners
 
-When a household announces its dinner, the site calls the Supabase Edge Function [`supabase/functions/dinner-emails`](supabase/functions/dinner-emails/index.ts), which emails every approved member outside the hosting household through [Resend](https://resend.com). Setup: SETUP.md, step 8.
+When a household announces its dinner, the site calls the Supabase Edge Function [`supabase/functions/dinner-emails`](supabase/functions/dinner-emails/index.ts), which emails every approved member outside the hosting household from the organiser's Gmail account (SMTP on port 465 with a Google app password; Supabase blocks ports 25 and 587). Setup: SETUP.md, step 8.
 
-- The function checks the caller is a member of the hosting household, and stamps `events.notified_at` first, so each dinner is emailed about once. If Resend fails, the stamp is cleared and saving the dinner again retries.
+- The function checks the caller is a member of the hosting household, and stamps `events.notified_at` first, so each dinner is emailed about once. If no email could be sent, the stamp is cleared and saving the dinner again retries.
 - People switch it off with "Email me about new dinners" on My profile (`profiles.email_dinners`, on by default) or the link in each email (`#unsubscribe=<code>` on the site, plus a one-click `List-Unsubscribe` header). The codes live in `email_tokens`, which only the function can read.
-- Secrets: `RESEND_API_KEY`, `EMAIL_FROM`, `SITE_URL`. Deployed with JWT verification off (the unsubscribe link works signed out).
+- Secrets: `GMAIL_USER`, `GMAIL_APP_PASSWORD`, `SITE_URL`. Deployed with JWT verification off (the unsubscribe link works signed out).
 
 ## Who can do what
 
