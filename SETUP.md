@@ -96,7 +96,12 @@ That's it. The rest works as before: households claim their own month on the cal
 
 ## 8. Emails about new dinners
 
-When a household announces its dinner, everyone else who has an account gets an email so they can sign up in time. The hosting household itself gets none. People can switch it off under **My profile** → **Email me about new dinners**, or with the link at the bottom of each email.
+The site sends two kinds of email:
+
+- **New dinner**: when a household announces its dinner, everyone else who has an account gets an email so they can sign up in time. The hosting household itself gets none.
+- **A request for you**: a swap request goes to the members of the other household, who decide it; a move request goes to you (the admin).
+
+Each kind has its own switch under **My profile** (**Email me about new dinners**, **Email me when a request needs my answer**), and each email has a link at the bottom to stop that kind.
 
 The emails are sent **from your own Gmail address** by a small Supabase function. No domain or extra account is needed, and Gmail allows about 500 emails a day, far more than this needs. Your friends see the emails as coming from "Chef cocks" at your address, replies land in your inbox, and every email sent also shows up in your Gmail **Sent** folder. Until you finish this step the site works as before and just sends no emails.
 
@@ -114,9 +119,9 @@ The emails are sent **from your own Gmail address** by a small Supabase function
    - Delete the example code, then paste the whole of [`supabase/functions/dinner-emails/index.ts`](supabase/functions/dinner-emails/index.ts) from this repository.
    - Click **Deploy function**.
 6. **Switch off JWT verification** for it: open the function → **Details** (or its settings) → turn **Verify JWT** off → **Save**. This is needed because the unsubscribe link must work without signing in. The function checks itself who is calling: only a member of the hosting household can trigger the email, and each dinner is emailed about only once.
-7. **Check it**: on the function page click **Test**, choose **POST**, use the body `{"unsubscribe":"00000000-0000-0000-0000-000000000000"}` and click **Send Request**. The answer *This unsubscribe link is not valid.* means the function is up. The real test is the next dinner someone announces: the site then says *Dinner announced. N people got an email about it.*, and the emails appear in your Gmail **Sent** folder.
+7. **Check it**: on the function page click **Test**, choose **POST**, use the body `{"unsubscribe":"00000000-0000-0000-0000-000000000000"}` and click **Send Request**. The answer *This unsubscribe link is not valid.* means the function is up. The real test is the next dinner someone announces or request someone sends: the site then says *… N people got an email about it.*, and the emails appear in your Gmail **Sent** folder.
 
-If an email didn't arrive, look in your Gmail **Sent** folder and inbox (a bounce message lands there), and in Supabase → **Edge Functions** → `dinner-emails` → **Logs**. *Username and Password not accepted* in the logs means the app password is wrong or was cancelled: create a new one and update `GMAIL_APP_PASSWORD`. If nothing at all went out, the host can open the dinner and click **Save** again: that tries once more. Each dinner is only ever emailed about once.
+If an email didn't arrive, look in your Gmail **Sent** folder and inbox (a bounce message lands there), and in Supabase → **Edge Functions** → `dinner-emails` → **Logs**. *Username and Password not accepted* in the logs means the app password is wrong or was cancelled: create a new one and update `GMAIL_APP_PASSWORD`. If nothing at all went out for a dinner, the host can open the dinner and click **Save** again: that tries once more. Each dinner and each request is only ever emailed about once.
 
 ---
 
@@ -129,7 +134,7 @@ When a new feature needs a database change, it comes as a file in [`supabase/mig
 | [`002_allergies.sql`](supabase/migrations/002_allergies.sql) | Allergies on My profile, dietary notes on RSVPs |
 | [`003_claim_months.sql`](supabase/migrations/003_claim_months.sql) | Households claim their own month; swaps are decided by the other household |
 | [`004_all_households_participate.sql`](supabase/migrations/004_all_households_participate.sql) | Every household participates (the "Participates" checkbox is gone). Only needed if a household was ever unticked |
-| [`005_dinner_emails.sql`](supabase/migrations/005_dinner_emails.sql) | Emails about new dinners: the switch on My profile and the unsubscribe codes. Dinners announced before you run it never trigger an email |
+| [`005_dinner_emails.sql`](supabase/migrations/005_dinner_emails.sql) | Emails about new dinners and requests: the two switches on My profile and the unsubscribe codes. Dinners announced before you run it never trigger an email. If you ran an earlier version of this file, run it again |
 
 *Setting up a brand new database?* `setup.sql` already includes all migrations, so skip them.
 

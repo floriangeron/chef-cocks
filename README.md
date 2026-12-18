@@ -26,12 +26,14 @@ The site can be added to a phone's home screen and then opens full screen like a
 - Icons in `public/icons/` are PNGs of the plate-and-cutlery logo from the header (`apple-touch-icon.png` 180px, 192px and 512px, plus a 512px "maskable" one with more margin for Android).
 - On iPhone: open the site in Safari, tap Share, then "Add to Home Screen". The home screen app keeps its own login, separate from Safari, so you sign in with Google once more inside it.
 
-## Emails about new dinners
+## Emails
 
-When a household announces its dinner, the site calls the Supabase Edge Function [`supabase/functions/dinner-emails`](supabase/functions/dinner-emails/index.ts), which emails every approved member outside the hosting household from the organiser's Gmail account (SMTP on port 465 with a Google app password; Supabase blocks ports 25 and 587). Setup: SETUP.md, step 8.
+The site calls the Supabase Edge Function [`supabase/functions/dinner-emails`](supabase/functions/dinner-emails/index.ts), which sends from the organiser's Gmail account (SMTP on port 465 with a Google app password; Supabase blocks ports 25 and 587). Setup: SETUP.md, step 8.
 
-- The function checks the caller is a member of the hosting household, and stamps `events.notified_at` first, so each dinner is emailed about once. If no email could be sent, the stamp is cleared and saving the dinner again retries.
-- People switch it off with "Email me about new dinners" on My profile (`profiles.email_dinners`, on by default) or the link in each email (`#unsubscribe=<code>` on the site, plus a one-click `List-Unsubscribe` header). The codes live in `email_tokens`, which only the function can read.
+- **New dinner** (after a household announces): every approved member outside the hosting household. Only a member of the hosting household can trigger it.
+- **A request for you** (after someone sends a request): a swap goes to the members of the target household, a move to the admin(s). Only the person who sent the request can trigger it.
+- The function stamps `events.notified_at` / `requests.notified_at` first, so each dinner and request is emailed about once. If no email could be sent, the stamp is cleared; saving the dinner again retries.
+- People switch each kind off on My profile (`profiles.email_dinners`, `profiles.email_requests`, both on by default) or with the link in each email (`#unsubscribe=<code>` or `#unsubscribe-requests=<code>` on the site, plus a one-click `List-Unsubscribe` header). The codes live in `email_tokens`, which only the function can read.
 - Secrets: `GMAIL_USER`, `GMAIL_APP_PASSWORD`, `SITE_URL`. Deployed with JWT verification off (the unsubscribe link works signed out).
 
 ## Who can do what
@@ -47,16 +49,16 @@ The rules are enforced by the database (Postgres row-level security), not only b
 - You can only ask for changes for your own household, and withdraw your own requests.
 - Only members of a household ("I belong to", on My profile) can announce, edit or cancel its dinner, add guests and remove people from its list.
 - You can only create, change or cancel your own RSVP. The database stamps the sign-up time, so nobody can jump the queue.
-- You can only edit your own profile (name, allergies and the email switch). The site shows allergies and RSVP dietary notes only to the hosting household, on its "Manage your dinner" page. The database does not hide them from other members: the group agreed that's fine.
+- You can only edit your own profile (name, allergies and the email switches). The site shows allergies and RSVP dietary notes only to the hosting household, on its "Manage your dinner" page. The database does not hide them from other members: the group agreed that's fine.
 
 ## Data model
 
 | Table | Key | Columns |
 | --- | --- | --- |
-| `profiles` | user id | `name`, `email` (from Google), `household_id` ("I belong to"), `approved`, `is_admin`, `allergies`, `email_dinners` (My profile) |
+| `profiles` | user id | `name`, `email` (from Google), `household_id` ("I belong to"), `approved`, `is_admin`, `allergies`, `email_dinners`, `email_requests` (My profile) |
 | `households` | uuid | `name`, `hosts`, `address`, `active` (always true, no longer used by the site), `created_at` |
 | `assignments` | `year` + `household_id` | `month` (0–11) |
-| `requests` | uuid | `year`, `household_id`, `type` (`swap`/`move`), `target_household_id` or `target_month`, `from_month`, `to_month`, `note`, `created_by`, `status` (`pending`, `accepted`, `declined`, `withdrawn`, `outdated`), `created_at`, `decided_at`, `decided_by` |
+| `requests` | uuid | `year`, `household_id`, `type` (`swap`/`move`), `target_household_id` or `target_month`, `from_month`, `to_month`, `note`, `created_by`, `status` (`pending`, `accepted`, `declined`, `withdrawn`, `outdated`), `created_at`, `decided_at`, `decided_by`, `notified_at` |
 | `events` | uuid (one per `year` + `household_id`) | `date`, `time`, `seats`, `note`, `notified_at` (set when the "new dinner" email went out) |
 | `rsvps` | uuid | `event_id`, `user_id` (empty for a guest the host added), `added_by`, `name`, `size` (1–6), `diet_notes`, `created_at` |
 | `email_tokens` | user id | `token` (secret unsubscribe code; no access from the site) |

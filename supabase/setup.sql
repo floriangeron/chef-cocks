@@ -48,6 +48,7 @@ create table public.profiles (
   is_admin     boolean not null default false,
   allergies    text not null default '' check (char_length(allergies) <= 300),  -- "My profile"
   email_dinners boolean not null default true,                                  -- "Email me about new dinners"
+  email_requests boolean not null default true,                                 -- "Email me when a request needs my answer"
   created_at   timestamptz not null default now()
 );
 
@@ -75,6 +76,7 @@ create table public.requests (
   created_at          timestamptz not null default now(),
   decided_at          timestamptz,
   decided_by          uuid references public.profiles (id) on delete set null,
+  notified_at         timestamptz,  -- when the "a request for you" email went out (set by the dinner-emails function)
   check ((type = 'swap' and target_household_id is not null)
       or (type = 'move' and target_month is not null))
 );
@@ -432,7 +434,7 @@ revoke all on public.profiles, public.households, public.assignments,
               public.requests, public.events, public.rsvps, public.email_tokens from anon, authenticated;
 
 grant select on public.profiles to authenticated;
-grant update (name, household_id, allergies, email_dinners) on public.profiles to authenticated;
+grant update (name, household_id, allergies, email_dinners, email_requests) on public.profiles to authenticated;
 
 grant select, delete on public.households to authenticated;
 grant insert (name, hosts, address, active), update (name, hosts, address, active)
