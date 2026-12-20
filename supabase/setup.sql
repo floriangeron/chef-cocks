@@ -10,6 +10,7 @@
 --   requests     move requests (the admin decides) and swap requests (the other household decides)
 --   events       a household's dinner: date, time, seats, note (members of that household only)
 --   rsvps        sign-ups for a dinner; seats fill in sign-up order, the rest is the waiting list
+--   email_tokens each person's secret unsubscribe code for the "new dinner" emails (not readable from the site)
 --
 -- Who can do what (enforced by the database, not just the page)
 --   * The FIRST person who signs in becomes admin and is let in automatically.
@@ -46,6 +47,8 @@ create table public.profiles (
   approved     boolean not null default false,
   is_admin     boolean not null default false,
   allergies    text not null default '' check (char_length(allergies) <= 300),  -- "My profile"
+  email_dinners boolean not null default true,                                  -- "Email me about new dinners"
+  email_requests boolean not null default true,                                 -- "Email me when a request needs my answer"
   created_at   timestamptz not null default now()
 );
 
@@ -73,6 +76,7 @@ create table public.requests (
   created_at          timestamptz not null default now(),
   decided_at          timestamptz,
   decided_by          uuid references public.profiles (id) on delete set null,
+  notified_at         timestamptz,  -- when the "a request for you" email went out (set by the dinner-emails function)
   check ((type = 'swap' and target_household_id is not null)
       or (type = 'move' and target_month is not null))
 );
@@ -87,6 +91,7 @@ create table public.events (
   note         text not null default '' check (char_length(note) <= 400),
   created_by   uuid default auth.uid() references public.profiles (id) on delete set null,
   created_at   timestamptz not null default now(),
+  notified_at  timestamptz,           -- when the "new dinner" email went out (set by the dinner-emails function)
   unique (year, household_id)
 );
 
@@ -100,6 +105,12 @@ create table public.rsvps (
   diet_notes text not null default '' check (char_length(diet_notes) <= 300),
   created_at timestamptz not null default now(),                           -- sign-up order
   unique (event_id, user_id)
+);
+
+create table public.email_tokens (
+  user_id    uuid primary key references public.profiles (id) on delete cascade,
+  token      uuid not null unique default gen_random_uuid(),
+  created_at timestamptz not null default now()
 );
 
 create index on public.requests (year);
@@ -351,9 +362,10 @@ alter table public.assignments enable row level security;
 alter table public.requests    enable row level security;
 alter table public.events      enable row level security;
 alter table public.rsvps       enable row level security;
+alter table public.email_tokens enable row level security;  -- no rules: only the email function reads it
 
 -- profiles: you always see yourself; members see everyone. You edit only your own
--- name, household and allergies (approved / is_admin can't be changed from the app).
+-- name, household, allergies and email setting (approved / is_admin can't be changed from the app).
 create policy "profiles read" on public.profiles for select to authenticated
   using (id = auth.uid() or public.app_is_member());
 create policy "profiles update own" on public.profiles for update to authenticated
@@ -419,10 +431,10 @@ create policy "rsvps remove" on public.rsvps for delete to authenticated
 -------------------------------------------------------------------------------
 
 revoke all on public.profiles, public.households, public.assignments,
-              public.requests, public.events, public.rsvps from anon, authenticated;
+              public.requests, public.events, public.rsvps, public.email_tokens from anon, authenticated;
 
 grant select on public.profiles to authenticated;
-grant update (name, household_id, allergies) on public.profiles to authenticated;
+grant update (name, household_id, allergies, email_dinners, email_requests) on public.profiles to authenticated;
 
 grant select, delete on public.households to authenticated;
 grant insert (name, hosts, address, active), update (name, hosts, address, active)
