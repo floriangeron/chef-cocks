@@ -137,6 +137,7 @@ When a new feature needs a database change, it comes as a file in [`supabase/mig
 | [`003_claim_months.sql`](supabase/migrations/003_claim_months.sql) | Households claim their own month; swaps are decided by the other household |
 | [`004_all_households_participate.sql`](supabase/migrations/004_all_households_participate.sql) | Every household participates (the "Participates" checkbox is gone). Only needed if a household was ever unticked |
 | [`005_dinner_emails.sql`](supabase/migrations/005_dinner_emails.sql) | Emails about new dinners and requests: the two switches on My profile and the unsubscribe codes. Dinners announced before you run it never trigger an email. If you ran an earlier version of this file, run it again |
+| [`006_service_role_grants.sql`](supabase/migrations/006_service_role_grants.sql) | Lets the email function read the tables it needs. Fixes *permission denied for table email_tokens* |
 
 *Setting up a brand new database?* `setup.sql` already includes all migrations, so skip them.
 
