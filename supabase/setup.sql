@@ -455,6 +455,14 @@ grant select, delete on public.rsvps to authenticated;
 grant insert (event_id, user_id, added_by, name, size, diet_notes) on public.rsvps to authenticated;
 grant update (name, size, diet_notes) on public.rsvps to authenticated;
 
+-- The dinner-emails function works as Supabase's server-side "service_role" (it bypasses the
+-- rules above). Supabase no longer grants it access to new tables automatically.
+grant usage on schema public to service_role;
+grant select, insert, update, delete on
+  public.profiles, public.households, public.assignments, public.requests,
+  public.events, public.rsvps, public.email_tokens
+  to service_role;
+
 revoke all on function public.app_is_member(), public.app_is_admin(), public.app_my_household(),
   public.app_hosts_event(uuid), public.set_approved(uuid, boolean), public.accept_request(uuid),
   public.handle_new_user(), public.requests_stamp(), public.assignments_outdate_requests(),
