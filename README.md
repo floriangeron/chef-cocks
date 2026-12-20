@@ -28,7 +28,7 @@ The site can be added to a phone's home screen and then opens full screen like a
 
 ## Emails
 
-The site calls the Supabase Edge Function [`supabase/functions/dinner-emails`](supabase/functions/dinner-emails/index.ts), which sends from the organiser's Gmail account (SMTP on port 465 with a Google app password; Supabase blocks ports 25 and 587). Setup: SETUP.md, step 8.
+The site calls the Supabase Edge Function [`supabase/functions/dinner-emails`](supabase/functions/dinner-emails/index.ts), which sends from a Gmail account dedicated to Chef cocks (SMTP on port 465 with a Google app password; Supabase blocks ports 25 and 587). Setup: SETUP.md, step 8.
 
 - **New dinner** (after a household announces): every approved member outside the hosting household. Only a member of the hosting household can trigger it.
 - **A request for you** (after someone sends a request): a swap goes to the members of the target household, a move to the admin(s). Only the person who sent the request can trigger it.

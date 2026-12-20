@@ -1,4 +1,4 @@
-// Chef cocks: emails, sent from the organiser's Gmail account.
+// Chef cocks: emails, sent from a Gmail account dedicated to Chef cocks.
 //
 // 1. "New dinner": the site calls this right after a household announces its dinner.
 //    Everyone who has an account gets an email, except the hosting household itself
@@ -15,7 +15,8 @@
 // (the function checks who is calling itself). See SETUP.md, step 8.
 //
 // Secrets (Supabase > Edge Functions > Secrets):
-//   GMAIL_USER          the Gmail address the emails come from, e.g. someone@gmail.com
+//   GMAIL_USER          the Gmail address the emails come from: a separate account made for
+//                       Chef cocks, not a personal one (an app password opens the whole mailbox)
 //   GMAIL_APP_PASSWORD  a Google app password for that account (16 letters; spaces are fine)
 //   SITE_URL            your site address, e.g. https://chef-cocks.vercel.app
 // SUPABASE_URL and the secret key are provided by Supabase automatically.
