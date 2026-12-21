@@ -6,6 +6,10 @@ Each household in the group hosts one dinner a year. The app shows a twelve-mont
 
 **To set it up, follow [SETUP.md](SETUP.md).**
 
+## Found a problem or have an idea?
+
+[Open an issue](https://github.com/floriangeron/chef-cocks/issues/new/choose) and pick **Something is broken** or **I have an idea**. You only need a free GitHub account. Issues are public, so please leave out addresses, allergies and other personal details.
+
 ## How it is built
 
 - A static site built with [Vite](https://vite.dev) (`index.html`, `src/main.js`, `src/style.css`), hosted on Vercel.
