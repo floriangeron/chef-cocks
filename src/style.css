@@ -188,6 +188,7 @@ body.gated header{padding-bottom:28px}
 .gate:empty{display:none}
 .foot{padding:8px 20px 32px;text-align:center;font-size:14px}
 .foot a{color:var(--mute)}
+.foot span{color:var(--mute)}
 /* my profile */
 .profile{background:var(--card);border-radius:var(--r);padding:20px;display:grid;gap:14px;max-width:560px;box-shadow:var(--sh)}
 .profile .status{margin:0}
