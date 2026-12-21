@@ -1,0 +1,52 @@
+name: Something is broken
+description: Tell us about something in the Chef cocks site that doesn't work the way it should.
+title: "Bug: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for helping make Chef cocks better! No technical knowledge needed: just tell us what happened in your own words.
+
+        > [!WARNING]
+        > **Everything you write here is public: anyone on the internet can read it.**
+        > Please don't include addresses, phone numbers, email addresses, allergies, or other personal details about you or anyone else. Screenshots too: check them for names and addresses before you add them.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What went wrong?
+      description: What did you see? For example, "the RSVP button did nothing" or "my month disappeared from the calendar".
+    validations:
+      required: true
+  - type: textarea
+    id: what-were-you-doing
+    attributes:
+      label: What were you trying to do?
+      description: The steps you took just before it went wrong, as best you remember them.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect to happen instead?
+    validations:
+      required: false
+  - type: dropdown
+    id: device
+    attributes:
+      label: What were you using?
+      options:
+        - Phone
+        - Phone, as the home screen app
+        - Tablet
+        - Computer
+        - Not sure
+    validations:
+      required: false
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: Privacy check
+      options:
+        - label: I didn't include addresses, allergies or other personal details (this page is public).
+          required: true

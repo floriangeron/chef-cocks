@@ -1,0 +1,41 @@
+name: I have an idea
+description: Suggest a change or a new feature for the Chef cocks site.
+title: "Idea: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Got an idea to make our dinners easier to organise? Great! No need to work out how it should be built: the most useful thing is to tell us what problem you'd like solved.
+
+        > [!WARNING]
+        > **Everything you write here is public: anyone on the internet can read it.**
+        > Please don't include addresses, phone numbers, email addresses, allergies, or other personal details about you or anyone else. Screenshots too: check them for names and addresses before you add them.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem would you like solved?
+      description: What's annoying, hard or missing today? For example, "I keep forgetting when the next dinner is" or "it's hard to see who is coming".
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: Do you have an idea how it could work?
+      description: Optional. Describe it however you like, a rough idea is fine.
+    validations:
+      required: false
+  - type: textarea
+    id: who
+    attributes:
+      label: Who would this help?
+      description: Optional. For example, hosts, guests, everyone, or just you.
+    validations:
+      required: false
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: Privacy check
+      options:
+        - label: I didn't include addresses, allergies or other personal details (this page is public).
+          required: true
