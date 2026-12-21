@@ -53,6 +53,17 @@ function lists(eid){
  for (const r of rs){ const n = Math.max(1, +r.size || 1); if (!wait.length && used+n <= cap){ going.push(r); used += n; } else wait.push(r); }
  return {going, wait, used, cap};
 }
+/* The second seat of an RSVP: an app member (their profile allergies count) or someone named by hand. */
+const plusName = r => r.plusId ? (S.names[r.plusId] || r.plusName || 'Someone') : r.plusName;
+const who = r => (r.name || 'Someone') + (plusName(r) ? ' & ' + plusName(r) : '');
+/* Each person behind an RSVP with their allergies, for the host. */
+const heads = r => {
+ const out = [{name:r.name || 'Someone', alg:r.uid ? (S.allergies[r.uid] || '') : ''}];
+ if (plusName(r)) out.push({name:plusName(r), alg:r.plusId ? (S.allergies[r.plusId] || '') : r.plusAlg});
+ return out;
+};
+/* App members already coming to a dinner, on their own RSVP or as someone's second seat. */
+const coming = (eid, skipId) => { const s = new Set(); for (const r of S.rsvp) if (r.eid === eid && r.id !== skipId){ if (r.uid) s.add(r.uid); if (r.plusId) s.add(r.plusId); } return s; };
 const canHost = hid => !!S.uid && !!hid && hid === myHid();
 /* Month claiming. Same rule as claim_month in the database: you can take a month
    yourself if no other household hosts in it, or if every month would still have
@@ -203,10 +214,11 @@ function renderDin(){
   const mineR = S.rsvp.find(r => r.eid===eid && r.uid===S.uid);
   const host = h.id === myHid();
   const edit = canHost(h.id);
-  const li = r => `<li${r.uid===S.uid?' class="me"':''}><span class="nm">${esc(r.name||'Someone')}${(+r.size||1)>1?' <span class="meta">· '+(+r.size)+' people</span>':''}${r.byHost?' <span class="meta">· added by host</span>':''}</span>${edit?`<button class="ghost kick" data-kick="${esc(r.id)}">Remove</button>`:''}</li>`;
+  const li = r => `<li${r.uid===S.uid?' class="me"':''}><span class="nm">${esc(who(r))}${(+r.size||1)>1&&!plusName(r)?' <span class="meta">· '+(+r.size)+' people</span>':''}${r.byHost?' <span class="meta">· added by host</span>':''}</span>${edit?`<button class="ghost kick" data-kick="${esc(r.id)}">Remove</button>`:''}</li>`;
   let you = '';
   if (host) you = `<div class="you">This is your dinner.</div>`;
   else if (mineR){ const inn = L.going.includes(mineR); you = `<div class="you ${inn?'in':'wait'}">${inn?'You’re on the guest list.':'You’re number '+(L.wait.indexOf(mineR)+1)+' on the waiting list.'}</div>`; }
+  else { const by = S.rsvp.find(r => r.eid===eid && r.plusId===S.uid); if (by){ const inn = L.going.includes(by); you = `<div class="you ${inn?'in':'wait'}">${esc(by.name||'Someone')} signed you up as their +1${inn?'.':', on the waiting list.'}</div>`; } }
   let btn = '';
   if (mineR) btn = `<div class="row"><button data-rs="${esc(eid)}">Change</button><button class="ghost" data-unrs="${esc(mineR.id)}">Cancel my RSVP</button></div>`;
   else if (!host) btn = `<button class="pri" data-rs="${esc(eid)}">${L.used<L.cap&&!L.wait.length?'RSVP':'Join waiting list'}</button>`;
@@ -237,12 +249,12 @@ function renderManage(){
   const e = evOf(h.id); const eid = y+'_'+h.id;
   if (!e) return `<div class="din"><div class="bd"><h3>${esc(h.name||'Unnamed household')}</h3><p class="empty" style="margin:0">${monthOf(h.id)!==null ? 'You haven’t announced your dinner in '+y+' yet.' : 'Your household has no month in '+y+' yet. Claim a free month on the calendar, or set your dinner date and its month is claimed for you.'}</p><div class="row"><button class="pri" data-ev="${esc(h.id)}">Set date &amp; time</button></div></div></div>`;
   const L = lists(eid);
-  const allergy = r => r.uid ? (S.allergies[r.uid] || '') : '';
   const all = [...L.going, ...L.wait];
-  const diets = all.filter(r => allergy(r) || r.diet);
-  const row = (r, i, wait) => { const a = allergy(r); return `<tr${wait?' class="wait"':''}>
+  const algText = r => heads(r).filter(p => p.alg).map(p => (heads(r).length > 1 ? p.name + ': ' : '') + p.alg).join('; ');
+  const diets = all.filter(r => algText(r) || r.diet);
+  const row = (r, i, wait) => { const a = algText(r); return `<tr${wait?' class="wait"':''}>
    <td class="n">${wait?'W'+(i+1):i+1}</td>
-   <td><b>${esc(r.name||'Someone')}</b><div class="meta">${(+r.size||1)} ${(+r.size||1)>1?'people':'person'}${r.byHost?' · added by you':''}</div></td>
+   <td><b>${esc(who(r))}</b><div class="meta">${(+r.size||1)} ${(+r.size||1)>1?'people':'person'}${r.byHost?' · added by you':''}</div></td>
    <td>${a?`<span class="alg">${esc(a)}</span>`:'<span class="meta">None given</span>'}</td>
    <td>${r.diet?esc(r.diet):'<span class="meta">–</span>'}</td>
    <td><button class="ghost kick" data-kick="${esc(r.id)}">Remove</button></td></tr>`; };
@@ -250,10 +262,10 @@ function renderManage(){
   return `<article class="din manage-card"><div class="hd">${tile(e)}<div><h3>${esc(h.name||'Unnamed household')}</h3><p>${esc(fmtWhen(e))} · ${L.used} of ${L.cap} seats taken${L.wait.length?' · '+L.wait.length+' waiting':''}</p></div></div>
   <div class="bd">
    <div class="row"><button data-ev="${esc(h.id)}">Edit dinner</button><button data-add="${esc(eid)}">Add a guest</button></div>
-   <div class="diets"><h4>Allergies &amp; diets to keep in mind</h4>${diets.length ? `<ul>${diets.map(r => `<li><b>${esc(r.name||'Someone')}</b>${L.wait.includes(r)?' <span class="meta">(waiting list)</span>':''}: ${[allergy(r) && '<span class="alg">Allergies: '+esc(allergy(r))+'</span>', r.diet && 'Notes: '+esc(r.diet)].filter(Boolean).join(' · ')}</li>`).join('')}</ul>` : '<p class="empty" style="margin:0">No allergies or dietary notes so far.</p>'}</div>
+   <div class="diets"><h4>Allergies &amp; diets to keep in mind</h4>${diets.length ? `<ul>${diets.map(r => `<li><b>${esc(who(r))}</b>${L.wait.includes(r)?' <span class="meta">(waiting list)</span>':''}: ${[algText(r) && '<span class="alg">Allergies: '+esc(algText(r))+'</span>', r.diet && 'Notes: '+esc(r.diet)].filter(Boolean).join(' · ')}</li>`).join('')}</ul>` : '<p class="empty" style="margin:0">No allergies or dietary notes so far.</p>'}</div>
    <div><h4>Guests</h4>${L.going.length ? `<div class="tbl"><table class="guests">${head}<tbody>${L.going.map((r,i) => row(r,i,false)).join('')}</tbody></table></div>` : '<div class="empty">No one has RSVPed yet.</div>'}</div>
    ${L.wait.length ? `<div><h4>Waiting list</h4><div class="tbl"><table class="guests">${head}<tbody>${L.wait.map((r,i) => row(r,i,true)).join('')}</tbody></table></div></div>` : ''}
-   <p class="hint" style="margin:0">Allergies come from each guest’s profile. Guests you add yourself have no profile, so put their needs in the dietary notes.</p>
+   <p class="hint" style="margin:0">Allergies come from each guest’s profile, or were typed in for a +1 who isn’t in the app. Check the dietary notes too.</p>
   </div></article>`;
  }).join('');
 }
@@ -324,7 +336,7 @@ const LOAD = {
  },
  async rsvps(){
   const rows = await run(sb.from('rsvps').select('*'));
-  S.rsvp = rows.map(r => ({id:r.id, eid:S.evById[r.event_id] || ('?'+r.event_id), uid:r.user_id, name:r.name, size:r.size, diet:(r.diet_notes || '').trim(), at:ms(r.created_at), byHost:!!r.added_by}));
+  S.rsvp = rows.map(r => ({id:r.id, eid:S.evById[r.event_id] || ('?'+r.event_id), uid:r.user_id, name:r.name, size:r.size, diet:(r.diet_notes || '').trim(), at:ms(r.created_at), byHost:!!r.added_by, plusId:r.plus_one_id || null, plusName:(r.plus_one_name || '').trim(), plusAlg:(r.plus_one_allergies || '').trim()}));
  },
 };
 async function refresh(...tables){
@@ -562,23 +574,26 @@ async function rsvpClick(e){
   rsEid = a.dataset.add; rsAdd = true; const ev = S.ev[rsEid];
   rsDlg.querySelector('h2').textContent = 'Add a guest';
   $('#rsFor').textContent = 'Adds someone to the end of the list for '+fmtWhen(ev)+'. Use it for guests who aren’t in the app.';
-  $('#rsName').value = ''; $('#rsSize').value = '1'; $('#rsDiet').value = ''; $('#rsDietHint').hidden = true;
+  $('#rsNameLbl').textContent = 'Guest’s name'; $('#rsName').placeholder = 'e.g. Anna'; $('#rsOne').textContent = '1 person'; $('#rsTwo').textContent = '2 people';
+  $('#rsName').value = ''; setSize(1); fillPlus(null); $('#rsDiet').value = ''; $('#rsDietHint').hidden = true;
   try { rsDlg.showModal(); } catch { rsDlg.setAttribute('open',''); }
   return;
  }
  const k = e.target.closest('[data-kick]');
  if (k){
   const r = S.rsvp.find(x => x.id === k.dataset.kick);
-  if (!await ask('Remove '+((r&&r.name)||'this guest')+'?', 'They are taken off the list. The next person on the waiting list moves up.', 'Remove')) return;
+  if (!await ask('Remove '+(r?who(r):'this guest')+'?', 'They are taken off the list. The next person on the waiting list moves up.', 'Remove')) return;
   k.disabled = true; if (await guard(run(sb.from('rsvps').delete().eq('id', k.dataset.kick)))) refresh('rsvps'); return;
  }
  const b = e.target.closest('[data-rs]');
  if (b){
   rsEid = b.dataset.rs; rsAdd = false; rsDlg.querySelector('h2').textContent = 'RSVP'; const ev = S.ev[rsEid]; const mine = S.rsvp.find(r => r.eid===rsEid && r.uid===S.uid);
-  $('#rsFor').textContent = hName(ev.hid)+', '+fmtWhen(ev)+'.';
   let saved = ''; try { saved = localStorage.getItem('rsName') || ''; } catch {}
-  $('#rsName').value = mine ? mine.name : (saved || S.myName); $('#rsSize').value = String(mine ? mine.size : 2);
+  $('#rsNameLbl').textContent = 'Your name as the host will see it'; $('#rsOne').textContent = 'Just me'; $('#rsTwo').textContent = 'Me + 1';
+  $('#rsName').value = mine ? mine.name : (S.myName || saved); setSize(mine && (+mine.size||1) > 1 ? 2 : 1); fillPlus(mine);
   $('#rsDiet').value = mine ? mine.diet : ''; $('#rsDietHint').hidden = false;
+  const by = !mine && S.rsvp.find(r => r.eid===rsEid && r.plusId===S.uid);
+  $('#rsFor').textContent = hName(ev.hid)+', '+fmtWhen(ev)+'.' + (by ? ' '+(by.name||'Someone')+' already signed you up as their +1, so you don’t need your own RSVP.' : '');
   try { rsDlg.showModal(); } catch { rsDlg.setAttribute('open',''); }
   return;
  }
@@ -591,20 +606,54 @@ async function rsvpClick(e){
 $('#dinList').addEventListener('click', rsvpClick);
 $('#manage').addEventListener('click', rsvpClick);
 $('#rsCancel').addEventListener('click', () => rsDlg.close());
+/* Seats: 1 or 2. With 2, say who the second person is: an app member (their profile
+   allergies reach the host) or someone else, by name with their allergies. */
+const OTHER = '-';
+const sizeVal = () => +(rsDlg.querySelector('input[name=rsSize]:checked') || {}).value || 1;
+function setSize(n){ for (const i of rsDlg.querySelectorAll('input[name=rsSize]')) i.checked = +i.value === n; plusShow(); }
+function fillPlus(r){
+ const sel = $('#rsWho');
+ if (rsAdd){ sel.innerHTML = ''; }
+ else {
+  const taken = coming(rsEid, r && r.id);
+  const ppl = S.people.filter(p => p.approved && p.id !== S.uid && !taken.has(p.id)).sort((a,b) => (a.name||'').localeCompare(b.name||''));
+  sel.innerHTML = '<option value="" disabled>Choose…</option>' + ppl.map(p => `<option value="${esc(p.id)}">${esc(p.name||'(no name)')}${p.household_id?' · '+esc(hName(p.household_id)):''}</option>`).join('') + `<option value="${OTHER}">Someone not in the app</option>`;
+ }
+ sel.value = r && r.plusId ? r.plusId : (r && r.plusName ? OTHER : '');
+ if (r && r.plusId && sel.value !== r.plusId) sel.value = '';
+ if (!sel.value && !rsAdd) sel.selectedIndex = 0;
+ $('#rsPlusName').value = r ? (r.plusId ? '' : r.plusName) : ''; $('#rsPlusAlg').value = r ? (r.plusId ? '' : r.plusAlg) : '';
+ plusShow();
+}
+function plusShow(){
+ const two = sizeVal() === 2, other = rsAdd || $('#rsWho').value === OTHER;
+ $('#rsPlus').hidden = !two; $('#rsWhoLbl').hidden = rsAdd;
+ $('#rsPlusNameLbl').hidden = $('#rsPlusAlgLbl').hidden = !other;
+ $('#rsPlusName').required = two && other; $('#rsWho').required = two && !rsAdd;
+ $('#rsPlusHint').textContent = !two ? '' : other ? 'Their allergies go to the host, together with yours.' : $('#rsWho').value ? 'Their profile allergies go to the host automatically.' : 'Pick someone from the app, or “Someone not in the app”. People already coming to this dinner aren’t listed.';
+}
+rsDlg.addEventListener('change', e => { if (e.target.name === 'rsSize' || e.target.id === 'rsWho') plusShow(); });
 $('#rsForm').addEventListener('submit', async e => {
  e.preventDefault(); if (!S.uid || !rsEid) return;
  const ev = S.ev[rsEid]; if (!ev) return;
  const name = $('#rsName').value.trim().slice(0,80); if (!name) return;
- const size = Math.max(1, Math.min(6, +$('#rsSize').value || 1));
+ const size = sizeVal() === 2 ? 2 : 1;
  const diet_notes = $('#rsDiet').value.trim().slice(0,300);
+ const pick = size === 2 && !rsAdd ? $('#rsWho').value : OTHER;
+ const plus = {plus_one_id:null, plus_one_name:'', plus_one_allergies:''};
+ if (size === 2){
+  if (!pick) return;
+  if (pick !== OTHER){ plus.plus_one_id = pick; plus.plus_one_name = (S.names[pick] || '').slice(0,80); }
+  else { plus.plus_one_name = $('#rsPlusName').value.trim().slice(0,80); plus.plus_one_allergies = $('#rsPlusAlg').value.trim().slice(0,300); if (!plus.plus_one_name) return; }
+ }
  if (rsAdd){
   if (!canHost(ev.hid)) return;
-  if (await guard(run(sb.from('rsvps').insert({event_id:ev.id, user_id:null, added_by:S.uid, name, size, diet_notes})))){ rsDlg.close(); refresh('rsvps'); }
+  if (await guard(run(sb.from('rsvps').insert({event_id:ev.id, user_id:null, added_by:S.uid, name, size, diet_notes, ...plus})))){ rsDlg.close(); refresh('rsvps'); }
   return;
  }
  try { localStorage.setItem('rsName', name); } catch {}
  const mine = S.rsvp.find(r => r.eid===rsEid && r.uid===S.uid);
- const q = mine ? sb.from('rsvps').update({name, size, diet_notes}).eq('id', mine.id) : sb.from('rsvps').insert({event_id:ev.id, user_id:S.uid, name, size, diet_notes});
+ const q = mine ? sb.from('rsvps').update({name, size, diet_notes, ...plus}).eq('id', mine.id) : sb.from('rsvps').insert({event_id:ev.id, user_id:S.uid, name, size, diet_notes, ...plus});
  if (await guard(run(q))){ rsDlg.close(); refresh('rsvps'); }
 });
 

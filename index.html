@@ -150,10 +150,16 @@
  <form id="rsForm" method="dialog">
   <h2>RSVP</h2>
   <p id="rsFor" style="margin:0"></p>
-  <label>Your name(s) as the host will see them<input id="rsName" maxlength="80" required placeholder="e.g. Anna & Tom"></label>
-  <label>Number of people<select id="rsSize"><option>1</option><option selected>2</option><option>3</option><option>4</option><option>5</option><option>6</option></select></label>
-  <label>Dietary notes for the host (optional)<textarea id="rsDiet" maxlength="300" placeholder="e.g. Tom is vegetarian, Anna can’t have gluten"></textarea></label>
-  <p class="hint" style="margin:0" id="rsDietHint">The allergies in your profile are shared with the host automatically. Use this for anything else, or for the other people you bring.</p>
+  <label><span id="rsNameLbl">Your name as the host will see it</span><input id="rsName" maxlength="80" required placeholder="e.g. Anna"></label>
+  <div class="seg" role="radiogroup" aria-label="Number of seats"><label><input type="radio" name="rsSize" value="1" checked> <span id="rsOne">Just me</span></label><label><input type="radio" name="rsSize" value="2"> <span id="rsTwo">Me + 1</span></label></div>
+  <div id="rsPlus" hidden style="display:grid;gap:14px">
+   <label id="rsWhoLbl">Who is the second person?<select id="rsWho"></select></label>
+   <label id="rsPlusNameLbl">Their name<input id="rsPlusName" maxlength="80" placeholder="e.g. Tom"></label>
+   <label id="rsPlusAlgLbl">Their allergies (optional)<input id="rsPlusAlg" maxlength="300" placeholder="e.g. nuts, shellfish"></label>
+   <p class="hint" style="margin:0" id="rsPlusHint"></p>
+  </div>
+  <label>Dietary notes for the host (optional)<textarea id="rsDiet" maxlength="300" placeholder="e.g. vegetarian, no spicy food"></textarea></label>
+  <p class="hint" style="margin:0" id="rsDietHint">The allergies in your profile are shared with the host automatically. Use this for anything else.</p>
   <div class="end"><button type="button" id="rsCancel">Close</button><button type="submit" class="pri">Confirm RSVP</button></div>
  </form>
 </dialog>
