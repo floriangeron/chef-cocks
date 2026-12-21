@@ -101,8 +101,11 @@ create table public.rsvps (
   user_id    uuid references public.profiles (id) on delete cascade,      -- null = guest added by host
   added_by   uuid references public.profiles (id) on delete set null,     -- set when a host added a guest
   name       text not null check (char_length(name) between 1 and 80),
-  size       int  not null default 1 check (size between 1 and 6),
+  size       int  not null default 1 constraint rsvps_size_1_or_2 check (size between 1 and 2),
   diet_notes text not null default '' check (char_length(diet_notes) <= 300),
+  plus_one_id        uuid references public.profiles (id) on delete set null,  -- 2nd seat: an app member
+  plus_one_name      text not null default '' check (char_length(plus_one_name) <= 80),       -- or someone named by hand
+  plus_one_allergies text not null default '' check (char_length(plus_one_allergies) <= 300),
   created_at timestamptz not null default now(),                           -- sign-up order
   unique (event_id, user_id)
 );
@@ -452,8 +455,8 @@ grant insert (year, household_id, date, time, seats, note) on public.events to a
 grant update (date, time, seats, note) on public.events to authenticated;
 
 grant select, delete on public.rsvps to authenticated;
-grant insert (event_id, user_id, added_by, name, size, diet_notes) on public.rsvps to authenticated;
-grant update (name, size, diet_notes) on public.rsvps to authenticated;
+grant insert (event_id, user_id, added_by, name, size, diet_notes, plus_one_id, plus_one_name, plus_one_allergies) on public.rsvps to authenticated;
+grant update (name, size, diet_notes, plus_one_id, plus_one_name, plus_one_allergies) on public.rsvps to authenticated;
 
 -- The dinner-emails function works as Supabase's server-side "service_role" (it bypasses the
 -- rules above). Supabase no longer grants it access to new tables automatically.
