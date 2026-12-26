@@ -75,7 +75,7 @@
 
  <section id="v-manage" hidden>
   <div class="bar"><h2>Manage your dinner</h2><a href="#dinners" class="back">All dinners</a></div>
-  <p class="lead">Only your household sees this page. It lists everyone who RSVPed, with the allergies from their profile and the dietary notes they added.</p>
+  <p class="lead">Only your household sees this page. It lists everyone who RSVPed, with the dietary requirements from their profile and any notes they added.</p>
   <div id="manage"></div>
  </section>
 
@@ -85,8 +85,8 @@
    <label>Your name<input id="pfName" maxlength="200" autocomplete="name"></label>
    <label>I belong to<select id="me"><option value="">Choose household</option></select></label>
    <p class="hint" style="margin:-8px 0 0">Members of a household can announce its dinner and manage its guest list.</p>
-   <label>Allergies and things you can’t eat<textarea id="pfAllergies" maxlength="300" placeholder="e.g. peanuts, shellfish. Leave empty if none."></textarea></label>
-   <p class="hint" style="margin:0">Your allergies are shown to the hosts of every dinner you RSVP to, in their dinner management page. Changes save when you leave the field.</p>
+   <label>Dietary requirements<textarea id="pfAllergies" maxlength="300" placeholder="e.g. vegetarian, lactose intolerant, peanut allergy. Leave empty if none."></textarea></label>
+   <p class="hint" style="margin:0">Your dietary requirements are shown to the hosts of every dinner you RSVP to, in their dinner management page. Changes save when you leave the field.</p>
    <label class="check"><input type="checkbox" id="pfEmail"> Email me about new dinners</label>
    <label class="check" style="margin-top:-14px"><input type="checkbox" id="pfEmailReq"> Email me when a request needs my answer</label>
    <p class="hint" style="margin:-8px 0 0">Emails go to <span id="pfEmailAddr">your Google address</span>: when a household announces its dinner, so you can sign up in time, and when another household asks to swap months with yours<span id="pfEmailAdm" hidden> or, as the admin, when someone asks to move</span>.</p>
@@ -155,11 +155,11 @@
   <div id="rsPlus" hidden style="display:grid;gap:14px">
    <label id="rsWhoLbl">Who is the second person?<select id="rsWho"></select></label>
    <label id="rsPlusNameLbl">Their name<input id="rsPlusName" maxlength="80" placeholder="e.g. Tom"></label>
-   <label id="rsPlusAlgLbl">Their allergies (optional)<input id="rsPlusAlg" maxlength="300" placeholder="e.g. nuts, shellfish"></label>
+   <label id="rsPlusAlgLbl">Their dietary requirements (optional)<input id="rsPlusAlg" maxlength="300" placeholder="e.g. vegetarian, nut allergy"></label>
    <p class="hint" style="margin:0" id="rsPlusHint"></p>
   </div>
-  <label>Dietary notes for the host (optional)<textarea id="rsDiet" maxlength="300" placeholder="e.g. vegetarian, no spicy food"></textarea></label>
-  <p class="hint" style="margin:0" id="rsDietHint">The allergies in your profile are shared with the host automatically. Use this for anything else.</p>
+  <label><span id="rsDietLbl">Extra notes for the host (optional)</span><textarea id="rsDiet" maxlength="300" placeholder="e.g. prefers mild food"></textarea></label>
+  <p class="hint" style="margin:0" id="rsDietHint">The dietary requirements in your profile are shared with the host automatically. Use this for anything else.</p>
   <div class="end"><button type="button" id="rsCancel">Close</button><button type="submit" class="pri">Confirm RSVP</button></div>
  </form>
 </dialog>

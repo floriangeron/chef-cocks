@@ -10,7 +10,7 @@ body:
 
         > [!WARNING]
         > **Everything you write here is public: anyone on the internet can read it.**
-        > Please don't include addresses, phone numbers, email addresses, allergies, or other personal details about you or anyone else. Screenshots too: check them for names and addresses before you add them.
+        > Please don't include addresses, phone numbers, email addresses, dietary requirements, or other personal details about you or anyone else. Screenshots too: check them for names and addresses before you add them.
   - type: textarea
     id: what-happened
     attributes:
@@ -48,5 +48,5 @@ body:
     attributes:
       label: Privacy check
       options:
-        - label: I didn't include addresses, allergies or other personal details (this page is public).
+        - label: I didn't include addresses, dietary requirements or other personal details (this page is public).
           required: true

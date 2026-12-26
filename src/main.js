@@ -240,7 +240,7 @@ function myDinners(){
 }
 function renderHostBanner(){
  const hs = myDinners().filter(h => evOf(h.id));
- $('#hostBanner').innerHTML = hs.length ? `<div class="you host-banner"><span>You’re hosting${hs.length===1?' '+esc(fmtWhen(evOf(hs[0].id))):''}. See who’s coming and their allergies.</span><a class="btn pri" href="#manage">Manage your dinner</a></div>` : '';
+ $('#hostBanner').innerHTML = hs.length ? `<div class="you host-banner"><span>You’re hosting${hs.length===1?' '+esc(fmtWhen(evOf(hs[0].id))):''}. See who’s coming and their dietary requirements.</span><a class="btn pri" href="#manage">Manage your dinner</a></div>` : '';
 }
 function renderManage(){
  const box = $('#manage'); const y = yearOf(); const hs = myDinners();
@@ -258,14 +258,14 @@ function renderManage(){
    <td>${a?`<span class="alg">${esc(a)}</span>`:'<span class="meta">None given</span>'}</td>
    <td>${r.diet?esc(r.diet):'<span class="meta">–</span>'}</td>
    <td><button class="ghost kick" data-kick="${esc(r.id)}">Remove</button></td></tr>`; };
-  const head = '<thead><tr><th>#</th><th>Guest</th><th>Allergies (profile)</th><th>Dietary notes</th><th></th></tr></thead>';
+  const head = '<thead><tr><th>#</th><th>Guest</th><th>Dietary requirements</th><th>Notes</th><th></th></tr></thead>';
   return `<article class="din manage-card"><div class="hd">${tile(e)}<div><h3>${esc(h.name||'Unnamed household')}</h3><p>${esc(fmtWhen(e))} · ${L.used} of ${L.cap} seats taken${L.wait.length?' · '+L.wait.length+' waiting':''}</p></div></div>
   <div class="bd">
    <div class="row"><button data-ev="${esc(h.id)}">Edit dinner</button><button data-add="${esc(eid)}">Add a guest</button></div>
-   <div class="diets"><h4>Allergies &amp; diets to keep in mind</h4>${diets.length ? `<ul>${diets.map(r => `<li><b>${esc(who(r))}</b>${L.wait.includes(r)?' <span class="meta">(waiting list)</span>':''}: ${[algText(r) && '<span class="alg">Allergies: '+esc(algText(r))+'</span>', r.diet && 'Notes: '+esc(r.diet)].filter(Boolean).join(' · ')}</li>`).join('')}</ul>` : '<p class="empty" style="margin:0">No allergies or dietary notes so far.</p>'}</div>
+   <div class="diets"><h4>Dietary requirements to keep in mind</h4>${diets.length ? `<ul>${diets.map(r => `<li><b>${esc(who(r))}</b>${L.wait.includes(r)?' <span class="meta">(waiting list)</span>':''}: ${[algText(r) && '<span class="alg">'+esc(algText(r))+'</span>', r.diet && 'Notes: '+esc(r.diet)].filter(Boolean).join(' · ')}</li>`).join('')}</ul>` : '<p class="empty" style="margin:0">No dietary requirements or notes so far.</p>'}</div>
    <div><h4>Guests</h4>${L.going.length ? `<div class="tbl"><table class="guests">${head}<tbody>${L.going.map((r,i) => row(r,i,false)).join('')}</tbody></table></div>` : '<div class="empty">No one has RSVPed yet.</div>'}</div>
    ${L.wait.length ? `<div><h4>Waiting list</h4><div class="tbl"><table class="guests">${head}<tbody>${L.wait.map((r,i) => row(r,i,true)).join('')}</tbody></table></div></div>` : ''}
-   <p class="hint" style="margin:0">Allergies come from each guest’s profile, or were typed in for a +1 who isn’t in the app. Check the dietary notes too.</p>
+   <p class="hint" style="margin:0">Dietary requirements come from each guest’s profile, or were typed in for a +1 who isn’t in the app. Check the notes too: for guests you added yourself, that’s where theirs are.</p>
   </div></article>`;
  }).join('');
 }
@@ -576,6 +576,7 @@ async function rsvpClick(e){
   $('#rsFor').textContent = 'Adds someone to the end of the list for '+fmtWhen(ev)+'. Use it for guests who aren’t in the app.';
   $('#rsNameLbl').textContent = 'Guest’s name'; $('#rsName').placeholder = 'e.g. Anna'; $('#rsOne').textContent = '1 person'; $('#rsTwo').textContent = '2 people';
   $('#rsName').value = ''; setSize(1); fillPlus(null); $('#rsDiet').value = ''; $('#rsDietHint').hidden = true;
+  $('#rsDietLbl').textContent = 'Guest’s dietary requirements or notes (optional)'; $('#rsDiet').placeholder = 'e.g. vegetarian, prefers mild food';
   try { rsDlg.showModal(); } catch { rsDlg.setAttribute('open',''); }
   return;
  }
@@ -592,6 +593,7 @@ async function rsvpClick(e){
   $('#rsNameLbl').textContent = 'Your name as the host will see it'; $('#rsOne').textContent = 'Just me'; $('#rsTwo').textContent = 'Me + 1';
   $('#rsName').value = mine ? mine.name : (S.myName || saved); setSize(mine && (+mine.size||1) > 1 ? 2 : 1); fillPlus(mine);
   $('#rsDiet').value = mine ? mine.diet : ''; $('#rsDietHint').hidden = false;
+  $('#rsDietLbl').textContent = 'Extra notes for the host (optional)'; $('#rsDiet').placeholder = 'e.g. prefers mild food';
   const by = !mine && S.rsvp.find(r => r.eid===rsEid && r.plusId===S.uid);
   $('#rsFor').textContent = hName(ev.hid)+', '+fmtWhen(ev)+'.' + (by ? ' '+(by.name||'Someone')+' already signed you up as their +1, so you don’t need your own RSVP.' : '');
   try { rsDlg.showModal(); } catch { rsDlg.setAttribute('open',''); }
@@ -630,7 +632,7 @@ function plusShow(){
  $('#rsPlus').hidden = !two; $('#rsWhoLbl').hidden = rsAdd;
  $('#rsPlusNameLbl').hidden = $('#rsPlusAlgLbl').hidden = !other;
  $('#rsPlusName').required = two && other; $('#rsWho').required = two && !rsAdd;
- $('#rsPlusHint').textContent = !two ? '' : other ? 'Their allergies go to the host, together with yours.' : $('#rsWho').value ? 'Their profile allergies go to the host automatically.' : 'Pick someone from the app, or “Someone not in the app”. People already coming to this dinner aren’t listed.';
+ $('#rsPlusHint').textContent = !two ? '' : other ? 'Their dietary requirements go to the host, together with yours.' : $('#rsWho').value ? 'The dietary requirements in their profile go to the host automatically.' : 'Pick someone from the app, or “Someone not in the app”. People already coming to this dinner aren’t listed.';
 }
 rsDlg.addEventListener('change', e => { if (e.target.name === 'rsSize' || e.target.id === 'rsWho') plusShow(); });
 $('#rsForm').addEventListener('submit', async e => {
