@@ -8,7 +8,7 @@ Each household in the group hosts one dinner a year. The app shows a twelve-mont
 
 ## Found a problem or have an idea?
 
-[Open an issue](https://github.com/floriangeron/chef-cocks/issues/new/choose) and pick **Something is broken** or **I have an idea**. You only need a free GitHub account. Issues are public, so please leave out addresses, allergies and other personal details.
+[Open an issue](https://github.com/floriangeron/chef-cocks/issues/new/choose) and pick **Something is broken** or **I have an idea**. You only need a free GitHub account. Issues are public, so please leave out addresses, dietary requirements and other personal details.
 
 ## How it is built
 
@@ -53,13 +53,13 @@ The rules are enforced by the database (Postgres row-level security), not only b
 - You can only ask for changes for your own household, and withdraw your own requests.
 - Only members of a household ("I belong to", on My profile) can announce, edit or cancel its dinner, add guests and remove people from its list.
 - You can only create, change or cancel your own RSVP. The database stamps the sign-up time, so nobody can jump the queue.
-- You can only edit your own profile (name, allergies and the email switches). The site shows allergies and RSVP dietary notes only to the hosting household, on its "Manage your dinner" page. The database does not hide them from other members: the group agreed that's fine.
+- You can only edit your own profile (name, dietary requirements and the email switches). The site shows dietary requirements and RSVP notes only to the hosting household, on its "Manage your dinner" page. The database does not hide them from other members: the group agreed that's fine.
 
 ## Data model
 
 | Table | Key | Columns |
 | --- | --- | --- |
-| `profiles` | user id | `name`, `email` (from Google), `household_id` ("I belong to"), `approved`, `is_admin`, `allergies`, `email_dinners`, `email_requests` (My profile) |
+| `profiles` | user id | `name`, `email` (from Google), `household_id` ("I belong to"), `approved`, `is_admin`, `allergies` (shown as "Dietary requirements"), `email_dinners`, `email_requests` (My profile) |
 | `households` | uuid | `name`, `hosts`, `address`, `active` (always true, no longer used by the site), `created_at` |
 | `assignments` | `year` + `household_id` | `month` (0–11) |
 | `requests` | uuid | `year`, `household_id`, `type` (`swap`/`move`), `target_household_id` or `target_month`, `from_month`, `to_month`, `note`, `created_by`, `status` (`pending`, `accepted`, `declined`, `withdrawn`, `outdated`), `created_at`, `decided_at`, `decided_by`, `notified_at` |
