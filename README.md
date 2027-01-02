@@ -14,7 +14,7 @@ Each household in the group hosts one dinner a year. The app shows a twelve-mont
 
 - A static site built with [Vite](https://vite.dev) (`index.html`, `src/main.js`, `src/style.css`), hosted on Vercel.
 - [Supabase](https://supabase.com) for the database, Google login and live updates. The whole database (tables, security rules, admin functions) is in [`supabase/setup.sql`](supabase/setup.sql). Changes to a database that already exists are in [`supabase/migrations/`](supabase/migrations).
-- Two settings, both safe to publish: `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` (see `.env.example`).
+- Three settings, all safe to publish: `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY` and, for notifications, `VITE_VAPID_PUBLIC_KEY` (see `.env.example`).
 
 ```bash
 npm install
@@ -39,6 +39,15 @@ The site calls the Supabase Edge Function [`supabase/functions/dinner-emails`](s
 - The function stamps `events.notified_at` / `requests.notified_at` first, so each dinner and request is emailed about once. If no email could be sent, the stamp is cleared; saving the dinner again retries.
 - People switch each kind off on My profile (`profiles.email_dinners`, `profiles.email_requests`, both on by default) or with the link in each email (`#unsubscribe=<code>` or `#unsubscribe-requests=<code>` on the site, plus a one-click `List-Unsubscribe` header). The codes live in `email_tokens`, which only the function can read.
 - Secrets: `GMAIL_USER`, `GMAIL_APP_PASSWORD`, `SITE_URL`. Deployed with JWT verification off (the unsubscribe link works signed out).
+
+## Notifications
+
+Web push, for the same moments and the same people as the emails. Setup: SETUP.md, step 9. Without `VITE_VAPID_PUBLIC_KEY` the site doesn't offer it.
+
+- **Turn on notifications** on My profile subscribes this device and stores it with `save_push_subscription`. On iPhone this only works in the home screen app (iOS 16.4 or later). Turning it off or logging out removes the device again.
+- The `dinner-emails` function encrypts and sends the messages itself with the built-in Web Crypto (RFC 8291 and RFC 8292), so it needs no extra package. Secrets: `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `SITE_URL`. A device that no longer exists (404 or 410) is removed.
+- The email switches don't affect notifications. If every email for a dinner failed, saving the dinner again retries both; the second notification replaces the first on the device.
+- `public/sw.js` shows a notification and opens the right page when it's tapped. It caches nothing. Messages use the "declarative web push" format, which iOS 18.4 and later can show without it.
 
 ## Who can do what
 
@@ -66,6 +75,7 @@ The rules are enforced by the database (Postgres row-level security), not only b
 | `events` | uuid (one per `year` + `household_id`) | `date`, `time`, `seats`, `note`, `notified_at` (set when the "new dinner" email went out) |
 | `rsvps` | uuid | `event_id`, `user_id` (empty for a guest the host added), `added_by`, `name`, `size` (1–6), `diet_notes`, `created_at` |
 | `email_tokens` | user id | `token` (secret unsubscribe code; no access from the site) |
+| `push_subscriptions` | `endpoint` (a device's push address) | `user_id`, `p256dh`, `auth` (the device's encryption keys), `created_at`; no access from the site |
 
 Seats fill strictly in RSVP order; everyone after the first party that doesn't fit goes on the waiting list. Removing a household also removes its months, requests, dinners and their RSVPs.
 

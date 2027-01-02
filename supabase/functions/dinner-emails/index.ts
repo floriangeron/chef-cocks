@@ -1,4 +1,5 @@
-// Chef cocks: emails, sent from a Gmail account dedicated to Chef cocks.
+// Chef cocks: emails, sent from a Gmail account dedicated to Chef cocks, and notifications
+// on the phones and browsers where someone turned them on (My profile).
 //
 // 1. "New dinner": the site calls this right after a household announces its dinner.
 //    Everyone who has an account gets an email, except the hosting household itself
@@ -8,6 +9,8 @@
 //    to the admin(s), who decide it. Unless they switched "Email me when a request
 //    needs my answer" off.
 // Each dinner and each request is emailed about once, even if the function is called again.
+// The same people get a notification on every device where they turned notifications on;
+// the email switches don't affect that.
 //
 // It also handles the unsubscribe links at the bottom of each email.
 //
@@ -19,6 +22,8 @@
 //                       Chef cocks, not a personal one (an app password opens the whole mailbox)
 //   GMAIL_APP_PASSWORD  a Google app password for that account (16 letters; spaces are fine)
 //   SITE_URL            your site address, e.g. https://chef-cocks.vercel.app
+//   VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY   the key pair for notifications (SETUP.md, step 9).
+//                       Leave both out to send emails only.
 // SUPABASE_URL and the secret key are provided by Supabase automatically.
 //
 // Mail goes out over SMTP with TLS on port 465 (Supabase blocks ports 25 and 587).
@@ -35,6 +40,10 @@ const SENDER_NAME = 'Chef cocks';
 const SMTP_HOST = Deno.env.get('SMTP_HOST') || 'smtp.gmail.com';
 const SMTP_PORT = Number(Deno.env.get('SMTP_PORT') || 465);
 const SITE_URL = (Deno.env.get('SITE_URL') ?? '').replace(/\/+$/, '');
+const VAPID_PUBLIC_KEY = (Deno.env.get('VAPID_PUBLIC_KEY') ?? '').trim();
+const VAPID_PRIVATE_KEY = (Deno.env.get('VAPID_PRIVATE_KEY') ?? '').trim();
+const MAIL_READY = !!(GMAIL_USER && GMAIL_APP_PASSWORD && SITE_URL);
+const PUSH_READY = !!(VAPID_PUBLIC_KEY && VAPID_PRIVATE_KEY && SITE_URL);
 const FUNCTION_URL = `${SUPABASE_URL}/functions/v1/dinner-emails`;
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
@@ -84,7 +93,7 @@ Deno.serve(async (req) => {
   const linkToken = url.searchParams.get('unsubscribe');
   if (linkToken) return unsubscribe(linkToken, kindOf(url.searchParams.get('kind')));
 
-  let body: { event_id?: string; request_id?: string; unsubscribe?: string; kind?: string } = {};
+  let body: { event_id?: string; request_id?: string; unsubscribe?: string; kind?: string; test_push?: string } = {};
   try {
     body = await req.json();
   } catch {
@@ -93,6 +102,7 @@ Deno.serve(async (req) => {
   if (body.unsubscribe) return unsubscribe(body.unsubscribe, kindOf(body.kind));
   if (body.event_id) return announceDinner(req, body.event_id);
   if (body.request_id) return announceRequest(req, body.request_id);
+  if (body.test_push) return testPush(req, body.test_push);
   return reply({ error: 'Nothing to do' }, 400);
 });
 
@@ -118,7 +128,7 @@ async function caller(req: Request) {
 }
 
 const notReady = () =>
-  !GMAIL_USER || !GMAIL_APP_PASSWORD || !SITE_URL
+  !MAIL_READY && !PUSH_READY
     ? reply({ error: 'Email is not set up yet: GMAIL_USER, GMAIL_APP_PASSWORD and SITE_URL are needed.' }, 503)
     : null;
 
@@ -131,32 +141,60 @@ async function claim(table: 'events' | 'requests', id: string): Promise<boolean>
   return !!data?.length;
 }
 
-// Send, and if nothing at all went out, unmark the row so saving again retries.
-async function sendAndReport(table: 'events' | 'requests', id: string, build: () => Promise<Mail[]>) {
-  let result: { sent: number; failed: string[] };
+// Send the emails and the notifications. If every email failed (or, without emails, every
+// notification), unmark the row so saving again retries. A notification that is sent twice
+// replaces the first one on the device, because both carry the same tag.
+async function sendAndReport(table: 'events' | 'requests', id: string,
+  build: () => Promise<{ people: Person[]; kind: Kind; mail: (p: Person & { token: string }) => Mail; push: Push }>) {
+  let mail: Sent = { ids: [], failed: [] }, push: Sent = { ids: [], failed: [] };
   try {
-    result = await send(await build());
+    const b = await build();
+    [mail, push] = await Promise.all([
+      attempt(async () => MAIL_READY ? send((await withTokens(b.people, b.kind)).map(b.mail)) : { ids: [], failed: [] }),
+      attempt(() => sendPush(b.people.map((p) => p.id), b.push)),
+    ]);
   } catch (e) {
-    result = { sent: 0, failed: [String((e as Error)?.message ?? e)] };
+    mail.failed.push(String((e as Error)?.message ?? e));
   }
-  if (result.failed.length) console.error(`Some ${table} emails failed:`, result.failed);
-  if (!result.sent && result.failed.length) {
+  if (mail.failed.length) console.error(`Some ${table} emails failed:`, mail.failed);
+  if (push.failed.length) console.error(`Some ${table} notifications failed:`, push.failed);
+  const reached = new Set([...mail.ids, ...push.ids]).size;
+  const allFailed = (r: Sent) => !r.ids.length && r.failed.length > 0;
+  if (allFailed(mail) || (!reached && allFailed(push))) {
     await db.from(table).update({ notified_at: null }).eq('id', id);
-    return reply({ error: result.failed[0] }, 502);
   }
-  return reply({ sent: result.sent, failed: result.failed.length });
+  if (!reached && (mail.failed.length || push.failed.length)) return reply({ error: mail.failed[0] ?? push.failed[0] }, 502);
+  return reply({ sent: mail.ids.length, pushed: push.ids.length, reached, failed: mail.failed.length + push.failed.length });
 }
 
-type Person = { id: string; name: string; email: string; household_id: string | null };
+// Who got it (profile ids) and what went wrong.
+type Sent = { ids: string[]; failed: string[] };
+async function attempt(f: () => Promise<Sent>): Promise<Sent> {
+  try {
+    return await f();
+  } catch (e) {
+    return { ids: [], failed: [String((e as Error)?.message ?? e)] };
+  }
+}
 
-// The people to email, with their unsubscribe codes. `filter` narrows the query.
+type Person = {
+  id: string; name: string; email: string; household_id: string | null;
+  email_dinners: boolean; email_requests: boolean;
+};
+
+// The people to tell. `filter` narrows the query.
 // deno-lint-ignore no-explicit-any
-async function recipients(kind: Kind, exceptId: string, filter: (q: any) => any): Promise<(Person & { token: string })[]> {
-  const q = db.from('profiles').select('id, name, email, household_id')
-    .eq('approved', true).eq(SWITCH[kind], true).neq('email', '').neq('id', exceptId);
+async function recipients(exceptId: string, filter: (q: any) => any): Promise<Person[]> {
+  const q = db.from('profiles').select('id, name, email, household_id, email_dinners, email_requests')
+    .eq('approved', true).neq('id', exceptId);
   const { data: people, error } = await filter(q);
   if (error) throw error;
-  const list = ((people ?? []) as Person[]).filter((p) => /@/.test(p.email));
+  return (people ?? []) as Person[];
+}
+
+// Those of them who want this kind of email, with their unsubscribe codes.
+async function withTokens(people: Person[], kind: Kind): Promise<(Person & { token: string })[]> {
+  const list = people.filter((p) => p[SWITCH[kind]] && /@/.test(p.email));
   if (!list.length) return [];
   const ids = list.map((p) => p.id);
   const { error: insErr } = await db.from('email_tokens')
@@ -168,7 +206,7 @@ async function recipients(kind: Kind, exceptId: string, filter: (q: any) => any)
   return list.map((p) => ({ ...p, token: tokenOf[p.id] }));
 }
 
-type Mail = { to: string; subject: string; text: string; html: string; headers: Record<string, string> };
+type Mail = { id: string; to: string; subject: string; text: string; html: string; headers: Record<string, string> };
 
 // Wrap a message in the shared layout: greeting, body, button, footer with the unsubscribe link.
 function compose(p: Person & { token: string }, kind: Kind, subject: string,
@@ -201,6 +239,7 @@ ${body.after ? `<p style="font-size:14px;color:#6b5f57">${esc(body.after)}</p>` 
 <a href="${esc(stop)}" style="color:#8a7f77">Stop these emails</a>, or switch off “${esc(SWITCH_LABEL[kind])}” on My profile.</p>
 </div>`;
   return {
+    id: p.id,
     to: p.email,
     subject,
     text,
@@ -216,8 +255,8 @@ const quote = (note: string) => note
   ? { text: [`"${note}"`, ''], html: `<p style="border-left:3px solid #d9c9b8;padding-left:12px;color:#4a3f38">${esc(note).replace(/\n/g, '<br>')}</p>` }
   : { text: [], html: '' };
 
-async function send(mails: Mail[]): Promise<{ sent: number; failed: string[] }> {
-  if (!mails.length) return { sent: 0, failed: [] };
+async function send(mails: Mail[]): Promise<Sent> {
+  if (!mails.length) return { ids: [], failed: [] };
   const smtp = nodemailer.createTransport({
     host: SMTP_HOST,
     port: SMTP_PORT,
@@ -227,23 +266,23 @@ async function send(mails: Mail[]): Promise<{ sent: number; failed: string[] }> 
     auth: { user: GMAIL_USER, pass: GMAIL_APP_PASSWORD },
     tls: Deno.env.get('SMTP_INSECURE_TEST') ? { rejectUnauthorized: false } : undefined,
   });
-  let sent = 0;
+  const ids: string[] = [];
   const failed: string[] = [];
   try {
-    for (const m of mails) {
+    for (const { id, ...m } of mails) {
       try {
         await smtp.sendMail({ ...m, from: { name: SENDER_NAME, address: GMAIL_USER } });
-        sent++;
+        ids.push(id);
       } catch (e) {
         failed.push(`${m.to}: ${(e as Error)?.message ?? e}`);
         // Wrong password or Gmail refusing: no point trying everyone else.
-        if (!sent && failed.length === 1 && /auth|login|credentials|535|534/i.test(String((e as Error)?.message))) break;
+        if (!ids.length && failed.length === 1 && /auth|login|credentials|535|534/i.test(String((e as Error)?.message))) break;
       }
     }
   } finally {
     smtp.close();
   }
-  return { sent, failed };
+  return { ids, failed };
 }
 
 async function householdName(id: string | null) {
@@ -265,8 +304,7 @@ async function announceDinner(req: Request, eventId: string) {
   if (ev.notified_at || !(await claim('events', eventId))) return reply({ sent: 0, already: true });
 
   return sendAndReport('events', eventId, async () => {
-    const people = await recipients('dinners', me.id, (q) => q);
-    const to = people.filter((p) => p.household_id !== ev.household_id);
+    const people = (await recipients(me.id, (q) => q)).filter((p) => p.household_id !== ev.household_id);
     const hh = await householdName(ev.household_id);
     const [y, m, d] = ev.date.split('-').map(Number);
     const when = new Date(Date.UTC(y, m - 1, d)).toLocaleDateString('en-GB', {
@@ -274,7 +312,12 @@ async function announceDinner(req: Request, eventId: string) {
     });
     const seats = `${ev.seats} seat${ev.seats === 1 ? '' : 's'}`;
     const note = quote(ev.note);
-    return to.map((p) => compose(p, 'dinners', `New dinner: ${hh.name}, ${when}`, {
+    const push: Push = {
+      title: `New dinner: ${hh.name}`,
+      body: `${when} at ${ev.time}, ${seats}. Tap to sign up.`,
+      view: 'dinners', tag: `dinner-${eventId}`,
+    };
+    return { people, kind: 'dinners', push, mail: (p) => compose(p, 'dinners', `New dinner: ${hh.name}, ${when}`, {
       text: [`${hh.name}${hh.hosts ? ' (' + hh.hosts + ')' : ''} announced their dinner:`, `${when} at ${ev.time}, ${seats}.`, '', ...note.text],
       html: `<p><b>${esc(hh.name)}</b>${hh.hosts ? ' (' + esc(hh.hosts) + ')' : ''} announced their dinner:</p>
 <p style="font-size:20px;margin:8px 0"><b>${esc(when)}</b> at ${esc(ev.time)}<br><span style="font-size:15px;color:#6b5f57">${seats}</span></p>
@@ -282,7 +325,7 @@ ${note.html}`,
       button: 'Sign up on Chef cocks',
       link: `${SITE_URL}/#dinners`,
       after: 'Seats go in sign-up order; after that you join the waiting list.',
-    }));
+    }) };
   });
 }
 
@@ -311,25 +354,148 @@ async function announceRequest(req: Request, requestId: string) {
     const after = 'Nothing changes until it is accepted.';
     if (r.type === 'swap') {
       // To the members of the other household: they decide.
-      const to = await recipients('requests', me.id, (q) => q.eq('household_id', r.target_household_id));
-      return to.map((p) => compose(p, 'requests', `Swap request: ${from.name} asks for ${mo(r.to_month)}`, {
+      const people = await recipients(me.id, (q) => q.eq('household_id', r.target_household_id));
+      const push: Push = {
+        title: `Swap request from ${from.name}`,
+        body: `They would host in ${mo(r.to_month)}, you in ${mo(r.from_month)}. Tap to answer.`,
+        view: 'requests', tag: `request-${requestId}`,
+      };
+      return { people, kind: 'requests', push, mail: (p) => compose(p, 'requests', `Swap request: ${from.name} asks for ${mo(r.to_month)}`, {
         text: [`${who} would like to swap months with your household for ${r.year}: they would host in ${mo(r.to_month)} and you in ${mo(r.from_month)}.`, '', ...note.text, 'Can you accept or decline it?'],
         html: `<p>${whoHtml} would like to swap months with your household for ${r.year}:</p>
 <p style="font-size:18px;margin:8px 0">They host in <b>${esc(mo(r.to_month))}</b>, you host in <b>${esc(mo(r.from_month))}</b></p>
 ${note.html}<p>Can you accept or decline it?</p>`,
         button: 'Answer on Chef cocks', link, after,
-      }));
+      }) };
     }
     // A move: the admin(s) decide.
-    const to = await recipients('requests', me.id, (q) => q.eq('is_admin', true));
+    const people = await recipients(me.id, (q) => q.eq('is_admin', true));
     const now = r.from_month === null || r.from_month === undefined
       ? 'They have no month yet.'
       : `They host in ${mo(r.from_month)} now, which would become free.`;
-    return to.map((p) => compose(p, 'requests', `Move request: ${from.name} asks for ${mo(r.target_month)}`, {
+    const push: Push = {
+      title: `Move request from ${from.name}`,
+      body: `They would like to host in ${mo(r.target_month)} ${r.year}. Tap to answer.`,
+      view: 'requests', tag: `request-${requestId}`,
+    };
+    return { people, kind: 'requests', push, mail: (p) => compose(p, 'requests', `Move request: ${from.name} asks for ${mo(r.target_month)}`, {
       text: [`${who} would like to host in ${mo(r.target_month)} ${r.year}, alongside the household that already hosts then. ${now}`, '', ...note.text, 'As the admin, you decide.'],
       html: `<p>${whoHtml} would like to host in <b>${esc(mo(r.target_month))} ${r.year}</b>, alongside the household that already hosts then. ${esc(now)}</p>
 ${note.html}<p>As the admin, you decide.</p>`,
       button: 'Answer on Chef cocks', link, after,
-    }));
+    }) };
   });
+}
+
+// ---------- notifications (web push) ----------
+
+type Push = { title: string; body: string; view: 'dinners' | 'requests' | 'profile'; tag: string };
+type Bytes = ReturnType<TextEncoder['encode']>;
+type Device = { endpoint: string; user_id: string; p256dh: string; auth: string };
+
+// Send one notification to every device of these people.
+async function sendPush(userIds: string[], msg: Push): Promise<Sent> {
+  if (!PUSH_READY || !userIds.length) return { ids: [], failed: [] };
+  const { data, error } = await db.from('push_subscriptions').select('endpoint, user_id, p256dh, auth').in('user_id', userIds);
+  if (error) throw error;
+  return pushTo((data ?? []) as Device[], msg);
+}
+
+async function pushTo(devices: Device[], msg: Push): Promise<Sent> {
+  // The "declarative web push" format: iPhones on iOS 18.4 and later show it and open `navigate`
+  // by themselves. Everything else hands it to public/sw.js, which does the same.
+  const payload = new TextEncoder().encode(JSON.stringify({
+    web_push: 8030,
+    notification: { title: msg.title, body: msg.body, tag: msg.tag, navigate: `${SITE_URL}/#${msg.view}` },
+  }));
+  const ids = new Set<string>(), failed: string[] = [];
+  await Promise.all(devices.map(async (d) => {
+    const service = (() => { try { return new URL(d.endpoint).host; } catch { return 'unknown'; } })();
+    try {
+      const res = await fetch(d.endpoint, {
+        method: 'POST',
+        headers: {
+          Authorization: await vapidHeader(d.endpoint),
+          'Content-Encoding': 'aes128gcm',
+          'Content-Type': 'application/octet-stream',
+          TTL: String(3 * 24 * 3600), // a phone that is off gets it up to 3 days later
+          Urgency: 'high',
+        },
+        body: await encryptFor(d, payload),
+        signal: AbortSignal.timeout(10000),
+      });
+      const text = await res.text();
+      if (res.ok) ids.add(d.user_id);
+      // Gone: the app was deleted, or notifications were switched off in the phone's settings.
+      else if (res.status === 404 || res.status === 410) await db.from('push_subscriptions').delete().eq('endpoint', d.endpoint);
+      else failed.push(`${service}: ${res.status} ${text.slice(0, 200)}`);
+    } catch (e) {
+      failed.push(`${service}: ${(e as Error)?.message ?? e}`);
+    }
+  }));
+  return { ids: [...ids], failed };
+}
+
+// "Send a test" on My profile: one notification to the device that asks for it.
+async function testPush(req: Request, endpoint: string) {
+  if (!PUSH_READY) return reply({ error: 'Notifications are not set up yet: VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY and SITE_URL are needed.' }, 503);
+  const me = await caller(req);
+  if (!me) return reply({ error: 'Sign in first' }, 401);
+  const { data, error } = await db.from('push_subscriptions').select('endpoint, user_id, p256dh, auth')
+    .eq('endpoint', String(endpoint)).eq('user_id', me.id);
+  if (error) return reply({ error: error.message }, 500);
+  if (!data?.length) return reply({ error: 'Notifications are not on for this device' }, 404);
+  const r = await pushTo(data as Device[], { title: 'It works', body: 'Chef cocks can send you notifications on this device.', view: 'profile', tag: 'test' });
+  if (r.ids.length) return reply({ ok: true });
+  if (r.failed.length) console.error('Test notification failed:', r.failed);
+  return reply({ error: r.failed[0] ?? 'This device no longer accepts notifications. Turn them off and on again.' }, 502);
+}
+
+const b64u = (b: Bytes) => btoa(String.fromCharCode(...b)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const unb64u = (s: string) => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
+const utf8 = (s: string) => new TextEncoder().encode(s);
+const join = (...parts: Bytes[]) => {
+  const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+  let at = 0;
+  for (const p of parts) { out.set(p, at); at += p.length; }
+  return out;
+};
+
+// Proves to Apple / Google / Mozilla that the message comes from this site (VAPID, RFC 8292).
+// One token per push service, kept for 6 hours: Apple asks not to renew it more than hourly.
+const tokens = new Map<string, { header: string; until: number }>();
+async function vapidHeader(endpoint: string): Promise<string> {
+  const aud = new URL(endpoint).origin;
+  const known = tokens.get(aud);
+  if (known && known.until > Date.now()) return known.header;
+  const pub = unb64u(VAPID_PUBLIC_KEY);
+  const key = await crypto.subtle.importKey('jwk', {
+    kty: 'EC', crv: 'P-256', x: b64u(pub.slice(1, 33)), y: b64u(pub.slice(33)), d: VAPID_PRIVATE_KEY,
+  }, { name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign']);
+  const part = (o: unknown) => b64u(utf8(JSON.stringify(o)));
+  const unsigned = `${part({ typ: 'JWT', alg: 'ES256' })}.${part({ aud, exp: Math.floor(Date.now() / 1000) + 12 * 3600, sub: SITE_URL })}`;
+  const sig = new Uint8Array(await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, key, utf8(unsigned)));
+  const header = `vapid t=${unsigned}.${b64u(sig)}, k=${VAPID_PUBLIC_KEY}`;
+  tokens.set(aud, { header, until: Date.now() + 6 * 3600e3 });
+  return header;
+}
+
+// Encrypts a message so only that device can read it (RFC 8291, aes128gcm).
+async function encryptFor(d: { p256dh: string; auth: string }, message: Bytes): Promise<Bytes> {
+  const theirs = unb64u(d.p256dh);
+  const pair = await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveBits']) as CryptoKeyPair;
+  const ours = new Uint8Array(await crypto.subtle.exportKey('raw', pair.publicKey));
+  const theirKey = await crypto.subtle.importKey('raw', theirs, { name: 'ECDH', namedCurve: 'P-256' }, false, []);
+  const shared = new Uint8Array(await crypto.subtle.deriveBits({ name: 'ECDH', public: theirKey }, pair.privateKey, 256));
+  const hkdf = async (salt: Bytes, secret: Bytes, info: Bytes, bytes: number) => {
+    const k = await crypto.subtle.importKey('raw', secret, 'HKDF', false, ['deriveBits']);
+    return new Uint8Array(await crypto.subtle.deriveBits({ name: 'HKDF', hash: 'SHA-256', salt, info }, k, bytes * 8));
+  };
+  const secret = await hkdf(unb64u(d.auth), shared, join(utf8('WebPush: info\0'), theirs, ours), 32);
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const key = await crypto.subtle.importKey('raw', await hkdf(salt, secret, utf8('Content-Encoding: aes128gcm\0'), 16), 'AES-GCM', false, ['encrypt']);
+  const iv = await hkdf(salt, secret, utf8('Content-Encoding: nonce\0'), 12);
+  // One record: the message, then the byte 2 ("last record"). Header: salt, record size 4096, our public key.
+  const body = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, join(message, new Uint8Array([2]))));
+  return join(salt, new Uint8Array([0, 0, 16, 0, ours.length]), ours, body);
 }
