@@ -11,6 +11,7 @@
 --   events       a household's dinner: date, time, seats, note (members of that household only)
 --   rsvps        sign-ups for a dinner; seats fill in sign-up order, the rest is the waiting list
 --   email_tokens each person's secret unsubscribe code for the "new dinner" emails (not readable from the site)
+--   push_subscriptions  devices where someone turned notifications on (not readable from the site)
 --
 -- Who can do what (enforced by the database, not just the page)
 --   * The FIRST person who signs in becomes admin and is let in automatically.
@@ -116,9 +117,19 @@ create table public.email_tokens (
   created_at timestamptz not null default now()
 );
 
+-- One row per device where someone tapped "Turn on notifications" on My profile.
+create table public.push_subscriptions (
+  endpoint   text primary key check (endpoint ~ '^https://' and char_length(endpoint) <= 2000),
+  user_id    uuid not null references public.profiles (id) on delete cascade,
+  p256dh     text not null check (char_length(p256dh) <= 200),  -- the device's keys: messages are
+  auth       text not null check (char_length(auth) <= 100),    -- encrypted so only it can read them
+  created_at timestamptz not null default now()
+);
+
 create index on public.requests (year);
 create index on public.events (year);
 create index on public.rsvps (event_id);
+create index push_subscriptions_user_id_idx on public.push_subscriptions (user_id);
 
 -------------------------------------------------------------------------------
 -- Helper functions used by the security rules
@@ -355,6 +366,26 @@ begin
 end
 $$;
 
+-- Turn notifications on for this device. If someone else used it before, it is yours now.
+create function public.save_push_subscription(endpoint text, p256dh text, auth text) returns void
+language plpgsql security definer set search_path = '' as $$
+begin
+  if not public.app_is_member() then
+    raise exception 'Sign in first';
+  end if;
+  insert into public.push_subscriptions as s (endpoint, user_id, p256dh, auth)
+  values ($1, auth.uid(), $2, $3)
+  on conflict on constraint push_subscriptions_pkey do update
+    set user_id = excluded.user_id, p256dh = excluded.p256dh, auth = excluded.auth;
+end
+$$;
+
+-- Turn them off again for this device.
+create function public.remove_push_subscription(endpoint text) returns void
+language sql security definer set search_path = '' as $$
+  delete from public.push_subscriptions s where s.endpoint = $1 and s.user_id = auth.uid()
+$$;
+
 -------------------------------------------------------------------------------
 -- Row-level security
 -------------------------------------------------------------------------------
@@ -366,6 +397,7 @@ alter table public.requests    enable row level security;
 alter table public.events      enable row level security;
 alter table public.rsvps       enable row level security;
 alter table public.email_tokens enable row level security;  -- no rules: only the email function reads it
+alter table public.push_subscriptions enable row level security;  -- same
 
 -- profiles: you always see yourself; members see everyone. You edit only your own
 -- name, household, allergies and email setting (approved / is_admin can't be changed from the app).
@@ -434,7 +466,8 @@ create policy "rsvps remove" on public.rsvps for delete to authenticated
 -------------------------------------------------------------------------------
 
 revoke all on public.profiles, public.households, public.assignments,
-              public.requests, public.events, public.rsvps, public.email_tokens from anon, authenticated;
+              public.requests, public.events, public.rsvps, public.email_tokens,
+              public.push_subscriptions from anon, authenticated;
 
 grant select on public.profiles to authenticated;
 grant update (name, household_id, allergies, email_dinners, email_requests) on public.profiles to authenticated;
@@ -463,17 +496,19 @@ grant update (name, size, diet_notes, plus_one_id, plus_one_name, plus_one_aller
 grant usage on schema public to service_role;
 grant select, insert, update, delete on
   public.profiles, public.households, public.assignments, public.requests,
-  public.events, public.rsvps, public.email_tokens
+  public.events, public.rsvps, public.email_tokens, public.push_subscriptions
   to service_role;
 
 revoke all on function public.app_is_member(), public.app_is_admin(), public.app_my_household(),
   public.app_hosts_event(uuid), public.set_approved(uuid, boolean), public.accept_request(uuid),
   public.handle_new_user(), public.requests_stamp(), public.assignments_outdate_requests(),
-  public.app_check_dinner(int, uuid, int), public.claim_month(int, int), public.release_month(int)
+  public.app_check_dinner(int, uuid, int), public.claim_month(int, int), public.release_month(int),
+  public.save_push_subscription(text, text, text), public.remove_push_subscription(text)
   from public, anon;
 grant execute on function public.app_is_member(), public.app_is_admin(), public.app_my_household(),
   public.app_hosts_event(uuid), public.set_approved(uuid, boolean), public.accept_request(uuid),
-  public.claim_month(int, int), public.release_month(int)
+  public.claim_month(int, int), public.release_month(int),
+  public.save_push_subscription(text, text, text), public.remove_push_subscription(text)
   to authenticated;
 
 -------------------------------------------------------------------------------

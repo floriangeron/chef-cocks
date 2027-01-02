@@ -121,9 +121,43 @@ The emails are sent by a small Supabase function from **a Gmail account made jus
    - Delete the example code, then paste the whole of [`supabase/functions/dinner-emails/index.ts`](supabase/functions/dinner-emails/index.ts) from this repository.
    - Click **Deploy function**.
 6. **Switch off JWT verification** for it: open the function → **Details** (or its settings) → turn **Verify JWT** off → **Save**. This is needed because the unsubscribe link must work without signing in. The function checks itself who is calling: only a member of the hosting household can trigger a dinner email, only the person who sent a request can trigger its email, and each is emailed about only once.
-7. **Check it**: on the function page click **Test**, choose **POST**, use the body `{"unsubscribe":"00000000-0000-0000-0000-000000000000"}` and click **Send Request**. The answer *This unsubscribe link is not valid.* means the function is up. The real test is the next dinner someone announces or request someone sends: the site then says *… N people got an email about it.*, and the emails appear in the Chef cocks Gmail **Sent** folder.
+7. **Check it**: on the function page click **Test**, choose **POST**, use the body `{"unsubscribe":"00000000-0000-0000-0000-000000000000"}` and click **Send Request**. The answer *This unsubscribe link is not valid.* means the function is up. The real test is the next dinner someone announces or request someone sends: the site then says *… N people were told about it.*, and the emails appear in the Chef cocks Gmail **Sent** folder.
 
 If an email didn't arrive, look in the Chef cocks Gmail **Sent** folder and inbox (a bounce message lands there), and in Supabase → **Edge Functions** → `dinner-emails` → **Logs**. *Username and Password not accepted* in the logs means the app password is wrong or was cancelled: create a new one and update `GMAIL_APP_PASSWORD`. If nothing at all went out for a dinner, the host can open the dinner and click **Save** again: that tries once more. Each dinner and each request is only ever emailed about once.
+
+---
+
+## 9. Notifications on phones
+
+Optional, and free: no App Store or Apple developer account. Once this is set up, **My profile** has a **Turn on notifications** button. Each person taps it once on each phone or computer where they want notifications. They then get one at the same moments as the emails: a new dinner, and a request that needs their answer. The emails keep working as they do now; someone who doesn't need both can switch the emails off on the same page.
+
+- **iPhone and iPad**: iOS 16.4 or later, and only in the home screen app (in Safari: Share → **Add to Home Screen**), not in Safari itself.
+- **Android and computers**: in the browser or in the home screen app.
+
+Until you finish this step the button stays hidden and nothing else changes.
+
+1. **Database** (only if your database existed before this feature): run [`008_push_notifications.sql`](supabase/migrations/008_push_notifications.sql) as described under *Updating the database later* below.
+2. **Make a pair of keys.** They prove to Apple and Google that a notification really comes from your site. On a computer, open your site in Chrome, press **F12** (Mac: **Cmd+Option+J**), choose the **Console** tab, paste this and press Enter. (Chrome may first ask you to type `allow pasting`.) The keys are made on your own computer and aren't sent anywhere.
+
+   ```js
+   (async () => {
+     const k = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']);
+     const pub = new Uint8Array(await crypto.subtle.exportKey('raw', k.publicKey));
+     const b64 = btoa(String.fromCharCode(...pub)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+     console.log('PUBLIC KEY:  ' + b64 + '\nPRIVATE KEY: ' + (await crypto.subtle.exportKey('jwk', k.privateKey)).d);
+   })();
+   ```
+
+   If you have Node.js, `npx web-push generate-vapid-keys` in a terminal gives the same kind of pair. Keep the private key out of the code, chats and screenshots. Make the pair only once: with a new pair, notifications stop on each device until its owner opens the site again.
+3. **Supabase secrets**: Supabase → **Edge Functions** → **Secrets**. Add and save:
+   - `VAPID_PUBLIC_KEY` = the public key (87 characters, starts with `B`).
+   - `VAPID_PRIVATE_KEY` = the private key (43 characters).
+   - `SITE_URL` is already there from step 8. Add it if you skipped that step.
+4. **Update the function**: Supabase → **Edge Functions** → `dinner-emails` → **Code**. Replace everything with the current [`supabase/functions/dinner-emails/index.ts`](supabase/functions/dinner-emails/index.ts) and deploy. Then check that **Verify JWT** is still off (step 8.6).
+5. **Vercel**: **Settings** → **Environment Variables** → add `VITE_VAPID_PUBLIC_KEY` = the same **public** key. Never put the private key here. Then redeploy (**Deployments** → **⋯** → **Redeploy**).
+6. **Check it on your phone**: open Chef Cocks from your home screen, go to **My profile**, tap **Turn on notifications**, choose **Allow**, and tap **Send a test**. *It works* should appear within a minute. Tapping a notification opens the page it is about. On iPhones Apple has a known bug where it sometimes opens the app on the page you last had open instead.
+
+If the test doesn't arrive, look at the message under the button and in Supabase → **Edge Functions** → `dinner-emails` → **Logs**. *VapidPkHashMismatch* or *BadJwtToken* means the keys in Supabase and Vercel aren't the same pair.
 
 ---
 
@@ -139,6 +173,7 @@ When a new feature needs a database change, it comes as a file in [`supabase/mig
 | [`005_dinner_emails.sql`](supabase/migrations/005_dinner_emails.sql) | Emails about new dinners and requests: the two switches on My profile and the unsubscribe codes. Dinners announced before you run it never trigger an email. If you ran an earlier version of this file, run it again |
 | [`006_service_role_grants.sql`](supabase/migrations/006_service_role_grants.sql) | Lets the email function read the tables it needs. Fixes *permission denied for table email_tokens* |
 | [`007_rsvp_plus_one.sql`](supabase/migrations/007_rsvp_plus_one.sql) | RSVPs are for 1 or 2 people, and the second person is named (an app member, or a name plus their allergies) |
+| [`008_push_notifications.sql`](supabase/migrations/008_push_notifications.sql) | The devices where someone turned notifications on |
 
 *Setting up a brand new database?* `setup.sql` already includes all migrations, so skip them.
 

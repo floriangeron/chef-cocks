@@ -192,6 +192,10 @@ body.gated header{padding-bottom:28px}
 /* my profile */
 .profile{background:var(--card);border-radius:var(--r);padding:20px;display:grid;gap:14px;max-width:560px;box-shadow:var(--sh)}
 .profile .status{margin:0}
+.push{display:grid;gap:10px;border-top:1px solid var(--line);padding-top:16px}
+.push h3{font-size:22px}
+.push .hint{margin:0}
+.push .hint:empty{display:none}
 /* links that look like buttons */
 a.btn{min-height:44px;padding:0 18px;border-radius:999px;border:1px solid var(--line);background:var(--card);color:inherit;text-decoration:none;font-weight:500;display:inline-flex;align-items:center;justify-content:center}
 a.btn.pri{background:var(--wine);color:var(--wine-ink);border-color:transparent}

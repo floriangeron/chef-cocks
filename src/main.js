@@ -7,6 +7,7 @@ inject({ beforeSend: e => { const u = new URL(e.url); u.search = ''; return { ..
 
 const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL;
 const SUPABASE_KEY = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY || import.meta.env.VITE_SUPABASE_ANON_KEY;
+const VAPID_KEY = (import.meta.env.VITE_VAPID_PUBLIC_KEY || '').trim();
 
 const MONTHS = ['January','February','March','April','May','June','July','August','September','October','November','December'];
 const MS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
@@ -277,6 +278,7 @@ function renderProfile(){
  $('#pfEmailReq').checked = !S.me || S.me.email_requests !== false;
  $('#pfEmailAdm').hidden = !S.admin;
  $('#pfEmailAddr').textContent = (S.me && S.me.email) || 'your Google address';
+ renderPush();
 }
 function render(){
  route();
@@ -299,6 +301,7 @@ document.addEventListener('click', async e => {
   const { error } = await sb.auth.signInWithOAuth({ provider:'google', options:{ redirectTo: location.origin + location.pathname } });
   if (error) status('Could not start Google sign-in: ' + error.message);
  } else if (e.target.closest('[data-signout]')){
+  await pushOff().catch(err => console.warn('Could not turn notifications off:', err));
   await sb.auth.signOut({ scope:'local' }); location.hash = ''; location.reload();
  } else if (e.target.closest('[data-recheck]')){
   start(true);
@@ -371,7 +374,7 @@ async function start(force){
   if (!S.me || !S.me.approved){ starting = false; return gate('waiting'); }
   status('Loading…');
   await Promise.all([LOAD.households(), LOAD.assignments(), LOAD.requests(), LOAD.events()]);
-  S.ready = true; status(''); render();
+  S.ready = true; status(''); render(); pushSync();
  } catch(e){
   console.error(e); status('Could not reach the database. Reload the page to try again.');
  }
@@ -405,6 +408,98 @@ async function saveEmailSetting(field, el, onMsg, offMsg){
 }
 $('#pfEmail').addEventListener('change', e => saveEmailSetting('email_dinners', e.target, 'Saved. You’ll get an email when a dinner is announced.', 'Saved. No more emails about new dinners.'));
 $('#pfEmailReq').addEventListener('change', e => saveEmailSetting('email_requests', e.target, 'Saved. You’ll get an email when a request needs your answer.', 'Saved. No more emails about requests.'));
+
+/* ---------- notifications (web push), per device ----------
+   Turned on with a tap on My profile, because phones only allow the question after a tap.
+   public/sw.js shows them; the dinner-emails function sends them (SETUP.md, step 9).
+   localStorage "push" remembers who turned them on here. */
+const IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+const INSTALLED = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+const PUSH_OK = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+const pushMark = {
+ get(){ try { return localStorage.getItem('push'); } catch { return null; } },
+ set(v){ try { v ? localStorage.setItem('push', v) : localStorage.removeItem('push'); } catch {} },
+};
+const pushKey = () => Uint8Array.from(atob(VAPID_KEY.replace(/-/g,'+').replace(/_/g,'/')), c => c.charCodeAt(0));
+async function pushSub(){
+ if (!PUSH_OK) return null;
+ const reg = await navigator.serviceWorker.getRegistration('/');
+ return reg ? reg.pushManager.getSubscription() : null;
+}
+const pushIsOn = () => PUSH_OK && Notification.permission === 'granted' && !!S.uid && pushMark.get() === S.uid;
+function renderPush(msg){
+ const box = $('#push'); box.hidden = !VAPID_KEY; if (!VAPID_KEY) return;
+ const on = pushIsOn(), blocked = PUSH_OK && Notification.permission === 'denied';
+ $('#pushText').textContent =
+    !PUSH_OK && IOS && !INSTALLED ? 'On an iPhone or iPad, notifications only work in the home screen app. In Safari, tap Share and then “Add to Home Screen”. Open Chef Cocks from your home screen and come back to this page.'
+  : !PUSH_OK && IOS ? 'Notifications need iOS 16.4 or later. Update your iPhone or iPad to use them.'
+  : !PUSH_OK ? 'This browser can’t show notifications.'
+  : blocked ? (IOS ? 'Notifications are blocked. Allow them in the Settings app under Notifications, Chef Cocks, and then open this page again.' : 'Notifications are blocked. Allow them for this site in your browser’s or phone’s settings, and then open this page again.')
+  : on ? 'On for this device. You get one when a household announces its dinner and when a request needs your answer. If that’s enough for you, switch the emails off above.'
+  : 'Get a message on this device when a household announces its dinner and when a request needs your answer. You turn this on once on each phone or computer.';
+ $('#pushOn').hidden = !PUSH_OK || blocked || on;
+ $('#pushTest').hidden = $('#pushOff').hidden = !on;
+ if (msg !== undefined) $('#pushMsg').textContent = msg;
+}
+/* Subscribe this device and store its address. Needs the permission to be granted already. */
+async function pushSubscribe(){
+ const reg = await navigator.serviceWorker.register('/sw.js');
+ await navigator.serviceWorker.ready;
+ let sub = await reg.pushManager.getSubscription();
+ const key = pushKey(), had = sub && sub.options && sub.options.applicationServerKey;
+ // Made with an older key pair, which can't be used any more.
+ if (had && String(new Uint8Array(had)) !== String(key)){ await sub.unsubscribe(); sub = null; }
+ if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly:true, applicationServerKey:key });
+ const { endpoint, keys } = sub.toJSON();
+ await run(sb.rpc('save_push_subscription', { endpoint, p256dh:keys.p256dh, auth:keys.auth }));
+ pushMark.set(S.uid);
+}
+async function pushOff(){
+ pushMark.set(null);
+ const sub = await pushSub(); if (!sub) return;
+ // Unsubscribing makes the address useless, so this works even if the database can't be reached.
+ await sub.unsubscribe();
+ await run(sb.rpc('remove_push_subscription', { endpoint:sub.endpoint }));
+}
+/* On opening the site: phones sometimes change the address, so store it again.
+   If someone else turned notifications on here, stop theirs. */
+async function pushSync(){
+ if (!VAPID_KEY || !PUSH_OK) return;
+ try {
+  if (pushIsOn()) await pushSubscribe();
+  else if (await pushSub()) await pushOff();
+ } catch(e){ console.warn('Notifications:', e); }
+ renderPush();
+}
+$('#pushOn').addEventListener('click', async e => {
+ const b = e.currentTarget; b.disabled = true; renderPush('');
+ try {
+  const p = await Notification.requestPermission();
+  if (p === 'granted'){ await pushSubscribe(); renderPush('Notifications are on. Send a test to check that they arrive.'); }
+  else renderPush(p === 'denied' ? '' : 'Notifications stay off until you choose “Allow”.');
+ } catch(err){ console.error(err); renderPush('Could not turn on notifications: ' + (err && err.message || err)); }
+ b.disabled = false;
+});
+$('#pushOff').addEventListener('click', async e => {
+ const b = e.currentTarget; b.disabled = true;
+ try { await pushOff(); } catch(err){ console.warn('Notifications:', err); }
+ b.disabled = false; renderPush('Notifications are off on this device.');
+});
+$('#pushTest').addEventListener('click', async e => {
+ const b = e.currentTarget; b.disabled = true; renderPush('Sending…');
+ try {
+  const sub = await pushSub(); if (!sub) throw new Error('turn them off and on again');
+  const { data, error } = await sb.functions.invoke('dinner-emails', { body:{ test_push:sub.endpoint } });
+  if (error){ let why = ''; try { why = (await error.context.json()).error; } catch {} throw new Error(why || error.message); }
+  renderPush(data && data.ok ? 'Test sent. It should arrive within a minute.' : 'The test was not sent.');
+ } catch(err){ console.error(err); renderPush('The test was not sent: ' + (err && err.message || err)); }
+ b.disabled = false;
+});
+/* A tapped notification while the site is already open: go to its page. */
+if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', e => {
+ if (e.data && VIEWS.includes(String(e.data.open).slice(1))) location.hash = e.data.open;
+});
+
 $('#editToggle').addEventListener('click', () => { S.editing = !S.editing; renderCal(); });
 function setMonth(hid, m){
  const y = yearOf();
@@ -513,7 +608,7 @@ $('#reqForm').addEventListener('submit', async e => {
  if (k==='swap' && !target) return;
  const data = {year:yearOf(), household_id:me, type:k, target_household_id:k==='swap'?target:null, target_month:k==='move'?target:null, from_month:monthOf(me), to_month:k==='swap'?monthOf(target):target, note:$('#reqNote').value.trim().slice(0,300)};
  const saved = await guard(run(sb.from('requests').insert(data).select('id').single()));
- if (saved){ dlg.close(); location.hash = 'requests'; refresh('requests'); if (saved.id) emailFor({ request_id:saved.id }, n => `Request sent. ${n} ${n === 1 ? 'person got' : 'people got'} an email about it.`); }
+ if (saved){ dlg.close(); location.hash = 'requests'; refresh('requests'); if (saved.id) emailFor({ request_id:saved.id }, n => `Request sent. ${n} ${n === 1 ? 'person was' : 'people were'} told about it.`); }
 });
 
 /* dinner date dialog */
@@ -549,17 +644,19 @@ $('#evForm').addEventListener('submit', async e => {
  const saved = await guard(run(q));
  if (saved){ evDlg.close(); location.hash = 'dinners'; refresh('events'); const eid = prev ? prev.id : saved.id; if (eid && !(prev && prev.notified)) emailGroup(eid); }
 });
-/* A new dinner or request: ask the dinner-emails function to email the people concerned (see SETUP.md, step 8).
-   The function emails about each dinner once; if that failed, saving the dinner again retries.
-   If email isn't set up yet the call fails quietly and nothing else changes. */
+/* A new dinner or request: ask the dinner-emails function to email the people concerned and
+   send them a notification (see SETUP.md, steps 8 and 9).
+   It does so once per dinner; if that failed, saving the dinner again retries.
+   If that isn't set up yet the call fails quietly and nothing else changes. */
 async function emailFor(body, msg){
  try {
   const { data, error } = await sb.functions.invoke('dinner-emails', { body });
   if (error) throw error;
-  if (data && data.sent) status(msg(data.sent));
+  const n = data && (data.reached ?? data.sent); // people reached by email, notification or both
+  if (n) status(msg(n));
  } catch(e){ console.warn('Email not sent:', e); }
 }
-const emailGroup = eventId => emailFor({ event_id:eventId }, n => `Dinner announced. ${n} ${n === 1 ? 'person got' : 'people got'} an email about it.`);
+const emailGroup = eventId => emailFor({ event_id:eventId }, n => `Dinner announced. ${n} ${n === 1 ? 'person was' : 'people were'} told about it.`);
 $('#evDel').addEventListener('click', async () => {
  if (!await ask('Cancel this dinner?', 'The date is removed and everyone’s RSVP is deleted. You can announce a new date afterwards.', 'Cancel dinner')) return;
  const e = evOf(evHid); if (!e) return;
